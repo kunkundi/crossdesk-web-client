@@ -73,7 +73,10 @@ function reportSession() {
       !["connected", "completed", "failed", "closed"].includes(pc.iceConnectionState)) return;
   const alive = isConnectionSessionActive && pc &&
     (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed");
-  sendSignaling({...sessionTicket, type: "session_report", alive: Boolean(alive)},
+  const route = pc?.crossdeskIceDiagnostics?.state.route;
+  const observation = alive && pc.crossdeskRouteGeneration && (route === "direct" || route === "relay")
+    ? {route_generation: pc.crossdeskRouteGeneration, route} : {};
+  sendSignaling({...sessionTicket, ...observation, type: "session_report", alive: Boolean(alive)},
     {label: "session_report", suppressWarning: true});
 }
 let lastPongAt = Date.now();
@@ -214,11 +217,21 @@ function selectedIcePair(stats) {
     if (report.type === "transport" && report.selectedCandidatePairId)
       pair = stats.get(report.selectedCandidatePairId) || pair;
   });
-  if (!pair) stats.forEach(report => {
-    if (report.type === "candidate-pair" && report.state === "succeeded" &&
-        (report.nominated || report.selected)) pair = report;
+  if (pair) return pair;
+  const nominated = [];
+  stats.forEach(report => {
+    if (report.type !== "candidate-pair" || report.state !== "succeeded") return;
+    if (report.selected) pair = report;
+    if (report.nominated) nominated.push(report);
   });
-  return pair;
+  return pair || (nominated.length === 1 ? nominated[0] : null);
+}
+
+function selectedRoute(local, remote) {
+  if (local?.candidateType === "relay" || remote?.candidateType === "relay") return "relay";
+  const directTypes = ["host", "srflx", "prflx"];
+  return directTypes.includes(local?.candidateType) && directTypes.includes(remote?.candidateType)
+    ? "direct" : "unknown";
 }
 
 class BrowserIceDiagnostics {
@@ -268,12 +281,17 @@ class BrowserIceDiagnostics {
     if (this.state[key] === undefined) this.state[key] = summary.at_ms;
   }
 
-  sample(stats) {
-    const pair = selectedIcePair(stats);
+  sample(stats, pair) {
     const local = pair && stats.get(pair.localCandidateId);
     const remote = pair && stats.get(pair.remoteCandidateId);
-    const route = local?.candidateType === "relay" || remote?.candidateType === "relay"
-      ? "relay" : local && remote ? "direct" : "unknown";
+    const route = selectedRoute(local, remote);
+    if (this.peer === pc && this.peer.crossdeskRouteGeneration && isLoggedIn &&
+        route !== "unknown" && this.reportedRoute !== route &&
+        sendSignaling({type: "session_route", transmission_id: this.session.transmissionId,
+          remote_user_id: this.session.transmissionId, route_generation: this.peer.crossdeskRouteGeneration,
+          route}, {label: "session_route", suppressWarning: true})) {
+      this.reportedRoute = route;
+    }
     this.state.elapsed_ms = Date.now() - this.startedAt;
     this.state.pending_candidates = this.session.pendingCandidates.length;
     this.state.rejected_candidates = this.session.rejectedCandidates;
@@ -480,16 +498,15 @@ class BrowserQosSession {
     try {
       const stats = await this.peer.getStats();
       if (this.closed || this.peer !== pc) return;
-      this.peer.crossdeskIceDiagnostics?.sample(stats);
+      const pair = selectedIcePair(stats);
+      this.peer.crossdeskIceDiagnostics?.sample(stats, pair);
       const next = new Map();
       let packets = 0, lost = 0, jitterMs = 0, decodeMs = 0, fps = 0;
-      let frozen = false, sampled = false, rttMs = 0, pair = null;
+      let frozen = false, sampled = false, rttMs = 0;
       let receivedBps = 0;
       let width = 0, height = 0;
       const displayedTrack = elements.video?.srcObject?.getVideoTracks?.()[0]?.id;
       stats.forEach((report) => {
-        if (report.type === "transport" && report.selectedCandidatePairId)
-          pair = stats.get(report.selectedCandidatePairId) || pair;
         if (report.type !== "inbound-rtp" ||
             (report.kind || report.mediaType) !== "video") return;
         const previous = this.previous.get(report.id);
@@ -531,17 +548,12 @@ class BrowserQosSession {
         fps = Math.max(fps, frames / elapsed);
       });
       this.previous = next;
-      if (!pair) stats.forEach((report) => {
-        if (report.type === "candidate-pair" && report.state === "succeeded" &&
-            (report.nominated || report.selected)) pair = report;
-      });
       if (Number.isFinite(pair?.currentRoundTripTime)) rttMs = Math.round(pair.currentRoundTripTime * 1000);
       const channel = this.channel;
       if (!sampled) return;
       const remote = pair ? stats.get(pair.remoteCandidateId) : null;
       const local = pair ? stats.get(pair.localCandidateId) : null;
-      const relay = remote?.candidateType === "relay" || local?.candidateType === "relay";
-      const route = relay ? "relay" : local && remote ? "direct" : "unknown";
+      const route = selectedRoute(local, remote);
       // ICE's candidate protocol can be UDP even when TURN uses TCP/TLS.
       // Only the local relay candidate exposes that browser-to-TURN transport.
       const relayProtocol = local?.candidateType === "relay" ? local.relayProtocol : undefined;
@@ -1081,6 +1093,7 @@ function handleSignalingMessage(message) {
         clientId = nextClientId;
         if (message.user_id.includes("@")) loginIdentity = message.user_id.trim();
         isLoggedIn = true;
+        if (!sessionTicket && pc?.crossdeskIceDiagnostics) pc.crossdeskIceDiagnostics.reportedRoute = null;
         reportSession();
         if (connectHintTimer) {
           clearTimeout(connectHintTimer);
@@ -1121,7 +1134,7 @@ function handleSignalingMessage(message) {
         connectionSession.iceConfig = config;
       }
       try {
-        handleOffer({ type: "offer", sdp: message.sdp });
+        handleOffer({ type: "offer", sdp: message.sdp }, message.route_generation);
       } catch (err) {
         console.error("Failed to create peer connection", err.name);
         failConnection("连接失败，请检查连接配置后重试");
@@ -1183,7 +1196,7 @@ function sendLogin() {
 
 connectSignaling(false);
 
-function handleOffer(offer) {
+function handleOffer(offer, routeGeneration) {
   const remoteUfrags = iceUfrags(offer.sdp);
   if (pc) {
     for (const ufrag of pc.crossdeskRemoteUfrags) {
@@ -1203,6 +1216,8 @@ function handleOffer(offer) {
   }
   const peer = createPeerConnection();
   pc = peer;
+  peer.crossdeskRouteGeneration = typeof routeGeneration === "string" && /^[0-9a-f]{32}$/.test(routeGeneration)
+    ? routeGeneration : null;
   peer.crossdeskRemoteUfrags = remoteUfrags;
   peer.crossdeskQos.start();
   peer.setRemoteDescription(offer)
