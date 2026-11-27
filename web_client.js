@@ -62,6 +62,8 @@ let websocket = null;
 let heartbeatTimer = null;
 let reconnectTimer = null;
 let reconnectAttempt = 0;
+let loginRejected = false;
+let retryAfterMs = 0;
 let loginIdentity = null;
 let sessionTicket = null;
 
@@ -79,7 +81,34 @@ function reportSession() {
   sendSignaling({...sessionTicket, ...observation, type: "session_report", alive: Boolean(alive)},
     {label: "session_report", suppressWarning: true});
 }
+function signalingClock() { return globalThis.performance?.now() ?? Date.now(); }
 let lastPongAt = Date.now();
+let serverHeartbeat = false;
+let joinDeliveryEnabled = false;
+let verificationTimer = null;
+let verificationId = 0;
+
+function verifySignaling() {
+  if (signalingConnectionState === SignalingConnectionState.disconnected && !loginRejected && !reconnectTimer) {
+    retrySignalingNow();
+    return;
+  }
+  if (!serverHeartbeat || !isLoggedIn || verificationTimer !== null) return;
+  const nonce = String(++verificationId);
+  verificationTimer = setTimeout(() => {
+    verificationTimer = null;
+    triggerReconnect("verification_timeout");
+  }, 15000);
+  sendSignaling({ type: "ping", nonce }, {
+    label: "verify", onFailure: () => triggerReconnect("verification_send_failed"),
+  });
+}
+window.addEventListener?.("online", verifySignaling);
+window.addEventListener?.("pageshow", verifySignaling);
+document.addEventListener?.("visibilitychange", () => {
+  if (document.visibilityState === "visible") verifySignaling();
+});
+if (typeof navigator !== "undefined") navigator.connection?.addEventListener?.("change", verifySignaling);
 let connectHintTimer = null;
 let connectionTimeoutTimer = null;
 let iceDisconnectedTimer = null;
@@ -903,6 +932,7 @@ function setSignalingConnectionState(nextState) {
 function connectSignaling(isReconnect = false) {
   stopHeartbeat();
   isLoggedIn = false;
+  joinDeliveryEnabled = false;
   clientId = "000000";
   dynamicTurnCredentials = null;
   if (connectHintTimer) {
@@ -948,6 +978,10 @@ function connectSignaling(isReconnect = false) {
     if (!message) return;
 
     if (message.type === "pong") {
+      if (verificationTimer !== null && message.nonce === String(verificationId)) {
+        clearTimeout(verificationTimer);
+        verificationTimer = null;
+      }
       lastPongAt = Date.now();
       return;
     }
@@ -957,7 +991,6 @@ function connectSignaling(isReconnect = false) {
 
   socket.addEventListener("open", () => {
     if (socket !== websocket) return;
-    reconnectAttempt = 0;
     setSignalingConnectionState(SignalingConnectionState.connected);
     sendLogin();
     startHeartbeat();
@@ -984,7 +1017,7 @@ function getNextReconnectDelayMs(nextAttempt) {
 }
 
 function scheduleReconnect(reason = "unknown") {
-  if (reconnectTimer) return;
+  if (reconnectTimer || loginRejected) return;
 
   stopHeartbeat();
 
@@ -994,7 +1027,9 @@ function scheduleReconnect(reason = "unknown") {
   }
 
   const nextAttempt = reconnectAttempt + 1;
-  const delayMs = getNextReconnectDelayMs(nextAttempt);
+  const baseDelay = Math.max(retryAfterMs, getNextReconnectDelayMs(nextAttempt));
+  retryAfterMs = 0;
+  const delayMs = Math.round(baseDelay * (1 + Math.random() * 0.25));
   setSignalingConnectionState(SignalingConnectionState.reconnecting);
 
   reconnectTimer = setTimeout(() => {
@@ -1016,6 +1051,7 @@ function triggerReconnect(reason) {
 }
 
 function retrySignalingNow() {
+  loginRejected = false;
   reconnectAttempt = 0;
   connectSignaling(true);
 }
@@ -1084,6 +1120,21 @@ function handleSignalingMessage(message) {
     case "session_resumed":
       break;
     case "login":
+      if (message.status === "fail") {
+        const transient = ["CREDENTIAL_SERVICE_BUSY", "CREDENTIAL_RATE_LIMITED", "AUTHENTICATION_THROTTLED"].includes(message.error_code);
+        if (transient) {
+          retryAfterMs = Math.min(900, Math.max(1, Number(message.retry_after) || 1)) * 1000;
+          triggerReconnect("login_busy");
+          setConnectionFeedback("服务器繁忙，将自动重试", "info");
+        } else {
+          loginRejected = true;
+          stopHeartbeat();
+          websocket?.close();
+          setSignalingConnectionState(SignalingConnectionState.disconnected);
+          setConnectionFeedback("信令登录被拒绝，请检查设备凭据后重试", "error");
+        }
+        break;
+      }
       if (typeof message.user_id === "string" && message.user_id.trim().length > 0) {
         const nextClientId = message.user_id.trim().split("@")[0];
         if (!nextClientId) {
@@ -1093,6 +1144,12 @@ function handleSignalingMessage(message) {
         clientId = nextClientId;
         if (message.user_id.includes("@")) loginIdentity = message.user_id.trim();
         isLoggedIn = true;
+        reconnectAttempt = 0;
+        joinDeliveryEnabled = message.join_delivery_version === 1;
+        if (message.heartbeat_seconds === 20) {
+          stopHeartbeat();
+          serverHeartbeat = true; // Browser answers WS control Ping, including with a throttled JS timer.
+        }
         if (!sessionTicket && pc?.crossdeskIceDiagnostics) pc.crossdeskIceDiagnostics.reportedRoute = null;
         reportSession();
         if (connectHintTimer) {
@@ -1105,11 +1162,22 @@ function handleSignalingMessage(message) {
         console.warn("Invalid login message: missing user_id");
       }
       break;
+    case "join_delivery":
+      if (!isCurrentSessionMessage(message) || message.request_id !== String(connectionSession.id)) break;
+      if (elements.connectingMessageText)
+        elements.connectingMessageText.textContent = message.status === "checking"
+          ? "正在确认对端连接…" : "对端已收到请求，正在建立远控…";
+      break;
     case "user_join_transmission":
+      if (message.request_id !== undefined && message.request_id !== String(connectionSession?.id)) break;
       // Handle join transmission response
       if (message.status === "failed") {
         let errorMessage = "连接失败，请稍后重试";
-        if (message.reason === "No such transmission id") {
+        if (message.error_code === "REMOTE_UNRESPONSIVE") {
+          errorMessage = "对端未响应，请确认设备在线后重试";
+        } else if (message.error_code === "CREDENTIAL_SERVICE_BUSY" || message.error_code === "AUTHENTICATION_THROTTLED") {
+          errorMessage = "服务繁忙，请稍后重试";
+        } else if (message.reason === "No such transmission id") {
           errorMessage = "没有该设备";
         } else if (message.reason === "Incorrect password") {
           errorMessage = "密码错误";
@@ -1177,6 +1245,9 @@ function startHeartbeat() {
 }
 
 function stopHeartbeat() {
+  serverHeartbeat = false;
+  clearTimeout(verificationTimer);
+  verificationTimer = null;
   if (!heartbeatTimer) return;
   clearInterval(heartbeatTimer);
   heartbeatTimer = null;
@@ -1184,7 +1255,7 @@ function stopHeartbeat() {
 
 function sendLogin() {
   sendSignaling(
-    { type: "login", user_id: loginIdentity || CONFIG.clientTag, session_resume_version: 1 },
+    { type: "login", user_id: loginIdentity || CONFIG.clientTag, session_resume_version: 1, heartbeat_version: 1, heartbeat_profile: "web", join_delivery_version: 1 },
     {
       label: "login",
       onFailure: () => {
@@ -1548,6 +1619,7 @@ function sendJoinRequest() {
   return sendSignaling(
     {
       type: "join_transmission",
+      ...(joinDeliveryEnabled ? { request_id: String(connectionSession.id) } : {}),
       user_id: clientId,
       transmission_id: `${getTransmissionId()}@${getTransmissionPwd()}`,
     },
@@ -1588,7 +1660,7 @@ function connect() {
   clearConnectionFieldErrors();
   setConnectionFeedback();
   connectionSession = {
-    id: ++connectionAttempt, transmissionId: getTransmissionId(), userId: clientId,
+    id: ++connectionAttempt, submittedAt: signalingClock(), transmissionId: getTransmissionId(), userId: clientId,
     signalingUrl: CONFIG.signalingUrl,
     generation: 0, pendingCandidates: [], retiredUfrags: new Set(), rejectedCandidates: 0,
   };
@@ -1613,6 +1685,7 @@ function connect() {
   if (elements.connectingMessageText) {
     elements.connectingMessageText.textContent = "连接中...";
   }
+  verifySignaling();
   if (!sendJoinRequest()) {
     triggerReconnect("join_send_failed");
     failConnection("服务器连接中断，请稍后重试");
@@ -1667,10 +1740,20 @@ function disconnect() {
 function hideConnectingOverlayOnFirstFrame() {
   if (!elements.video || !elements.connectingOverlay) return;
   
+  const session = connectionSession;
+  const firstFrame = () => {
+    if (!session || session !== connectionSession || !isConnectionSessionActive || session.firstFrame) return;
+    session.firstFrame = true;
+    if (joinDeliveryEnabled) sendSignaling({ type: "join_first_frame",
+      transmission_id: session.transmissionId, request_id: String(session.id),
+      elapsed_ms: Math.max(0, Math.round(signalingClock() - session.submittedAt)) },
+      { label: "join_first_frame", suppressWarning: true });
+  };
   // Use requestVideoFrameCallback if available (most accurate)
   if (elements.video.requestVideoFrameCallback) {
     let frameCallbackId = null;
     const callback = () => {
+      firstFrame();
       if (elements.connectingOverlay) {
         elements.connectingOverlay.style.display = "none";
       }
@@ -1685,6 +1768,7 @@ function hideConnectingOverlayOnFirstFrame() {
   
   // Fallback: use loadeddata event (first frame decoded)
   const onFirstFrame = () => {
+    firstFrame();
     window.CrossDeskSessionControls?.setVideoReady();
     if (elements.connectingOverlay) {
       elements.connectingOverlay.style.display = "none";
