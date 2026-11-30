@@ -218,9 +218,12 @@
 
     renderSettings(state) {
       const selection = state?.selection || session.defaultVideoSettings;
+      const frameRates = state?.frameRates || [30, 60];
       panel.querySelectorAll("[data-setting]").forEach(button => {
-        button.disabled = !state?.supported;
-        button.setAttribute("aria-pressed", String(selection[button.dataset.setting] === Number(button.dataset.value)));
+        const value = Number(button.dataset.value);
+        button.hidden = button.dataset.setting === "frame_rate" && !frameRates.includes(value);
+        button.disabled = button.hidden || !state?.supported;
+        button.setAttribute("aria-pressed", String(selection[button.dataset.setting] === value));
       });
       const failed = ["failed", "rejected", "timeout"].includes(state?.status);
       byId("video-settings-feedback").textContent = !state?.supported

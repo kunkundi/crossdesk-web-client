@@ -57,7 +57,7 @@ Successful selections are stored in this browser by signaling server, device ID 
 
 ### Video settings and network status
 
-- **画面设置 (Video settings):** choose a low / medium / high quality level, a 30 / 60 FPS limit, and “帧率优先” (frame rate), “画质优先” (detail), or “平衡” (balance). Availability depends on the host's reported capabilities. Unsupported controls are disabled; wait for acknowledgment before judging the result, and retry if the menu reports failure.
+- In **画面设置 (Video settings)**, choose low, medium, or high quality, set a frame rate limit, and select “帧率优先” (frame rate), “画质优先” (detail), or “平衡” (balance). The Web client requests 30 FPS by default. Hosts with video settings offer 30 and 60 FPS. Hosts with high frame rate support also offer 120 and 144 FPS. Wait for the host to acknowledge the change, and retry if the menu reports failure.
 - **网络状态 (Network status):** view resolution, frame rate, received video bitrate, packet loss, RTT, video buffering, decode time, and the direct / relay route. Relayed routes also show their transport. Values depend on the browser statistics and available media; an unavailable metric is not necessarily zero.
 - **显示器 (Displays):** lists tracks supplied by the host; the page cannot expose a display the host is not sending.
 

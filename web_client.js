@@ -350,6 +350,8 @@ class BrowserIceDiagnostics {
 // The desktop/mobile wire format: quality 0/1/2, preference 0/1/2.
 // Match mobile choices, with quality priority and 30 fps as Web defaults.
 const DEFAULT_VIDEO_SETTINGS = Object.freeze({ quality: 2, frame_rate: 30, preference: 1 });
+const STANDARD_FRAME_RATES = Object.freeze([30, 60]);
+const HIGH_REFRESH_FRAME_RATES = Object.freeze([...STANDARD_FRAME_RATES, 120, 144]);
 class BrowserVideoSettings {
   constructor(peer) {
     this.peer = peer;
@@ -359,7 +361,7 @@ class BrowserVideoSettings {
     this.attempted = false;
     this.requestId = 0;
     this.requests = new Map();
-    this.state = { status: "waiting", supported: false,
+    this.state = { status: "waiting", supported: false, frameRates: STANDARD_FRAME_RATES,
       selection: { ...DEFAULT_VIDEO_SETTINGS }, requested: null, applied: null };
   }
 
@@ -371,7 +373,7 @@ class BrowserVideoSettings {
     this.notify();
     channel.binaryType = "arraybuffer";
     channel.addEventListener("message", (event) => void this.receive(event.data, channel));
-    channel.addEventListener("open", () => this.requestDefault());
+    channel.addEventListener("open", () => this.requestInitialSettings());
     channel.addEventListener("close", () => {
       if (this.channel === channel) this.close();
     });
@@ -382,14 +384,14 @@ class BrowserVideoSettings {
       control.dataChannel === channel;
   }
 
-  requestDefault() {
-    if (!this.attempted) this.request(DEFAULT_VIDEO_SETTINGS);
+  requestInitialSettings() {
+    if (!this.attempted) this.request(this.state.selection);
   }
 
   request(values = DEFAULT_VIDEO_SETTINGS) {
     if (!this.current() || !this.state.supported || this.channel.readyState !== "open" || !values ||
         !Number.isInteger(values.quality) || values.quality < 0 || values.quality > 2 ||
-        ![30, 60].includes(values.frame_rate) || !Number.isInteger(values.preference) ||
+        !this.state.frameRates.includes(values.frame_rate) || !Number.isInteger(values.preference) ||
         values.preference < 0 || values.preference > 2) return false;
     this.attempted = true;
     this.requestId = (this.requestId + 1) >>> 0;
@@ -437,13 +439,24 @@ class BrowserVideoSettings {
       const message = JSON.parse(data);
       if (message?.type === 3) {
         this.state.supported = message.host_info?.supports_video_settings === true;
+        const frameRates = this.state.supported && message.host_info?.supports_high_frame_rate === true
+          ? HIGH_REFRESH_FRAME_RATES : STANDARD_FRAME_RATES;
+        if (this.state.frameRates !== frameRates && frameRates === STANDARD_FRAME_RATES) {
+          this.clearTimer();
+          this.requests.clear();
+          this.attempted = false;
+          this.state.requested = null;
+          if (this.state.applied?.frame_rate > 60) this.state.applied = null;
+          this.state.selection = { ...this.state.selection, frame_rate: Math.min(this.state.selection.frame_rate, 60) };
+        }
+        this.state.frameRates = frameRates;
         if (!this.state.supported) {
           this.clearTimer();
           this.requests.clear();
           this.attempted = false;
           this.rollback("unsupported");
         } else {
-          this.requestDefault();
+          this.requestInitialSettings();
           this.notify();
         }
       } else if (message?.type === 12 && this.state.supported) {

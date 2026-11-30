@@ -273,7 +273,12 @@
                     <p id="display-resolution-feedback" class="session-feedback" role="status" aria-live="polite"></p>
                   </div>
                   <fieldset><legend>画面质量</legend><div class="session-segments"><button type="button" data-setting="quality" data-value="0" aria-pressed="false" disabled>低</button><button type="button" data-setting="quality" data-value="1" aria-pressed="false" disabled>中</button><button type="button" data-setting="quality" data-value="2" aria-pressed="false" disabled>高</button></div></fieldset>
-<fieldset><legend>帧率上限</legend><div class="session-segments"><button type="button" data-setting="frame_rate" data-value="30" aria-pressed="false" disabled>30 fps</button><button type="button" data-setting="frame_rate" data-value="60" aria-pressed="false" disabled>60 fps</button></div></fieldset>
+<fieldset><legend>帧率上限</legend><div class="session-segments">
+  <button type="button" data-setting="frame_rate" data-value="30" aria-pressed="false" disabled>30 fps</button>
+  <button type="button" data-setting="frame_rate" data-value="60" aria-pressed="false" disabled>60 fps</button>
+  <button type="button" data-setting="frame_rate" data-value="120" aria-pressed="false" hidden disabled>120 fps</button>
+  <button type="button" data-setting="frame_rate" data-value="144" aria-pressed="false" hidden disabled>144 fps</button>
+</div></fieldset>
 <fieldset><legend>画面偏好</legend><div class="session-segments"><button type="button" data-setting="preference" data-value="0" aria-pressed="false" disabled>帧率优先</button><button type="button" data-setting="preference" data-value="1" aria-pressed="false" disabled>画质优先</button><button type="button" data-setting="preference" data-value="2" aria-pressed="false" disabled>平衡</button></div></fieldset>
 
                   <p id="video-settings-feedback" class="session-feedback" role="status" aria-live="polite"></p>
