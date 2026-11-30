@@ -239,13 +239,14 @@ body {
   flex: 1 0 max-content;
   max-width: min(100%, 13.5em);
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 5.25em;
+  grid-template-columns: 32px minmax(0, 1fr);
   align-items: center;
   column-gap: 10px;
   min-height: 44px;
-  color: var(--ink);
+  color: var(--primary-color);
   font-size: 14px;
   text-decoration: none;
+  --sponsor-underline: transparent;
 }
 
 .sponsor-brands img {
@@ -253,18 +254,32 @@ body {
   border-radius: 4px;
 }
 
-.sponsor-brands strong { font-weight: 600; }
+.sponsor-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.25em;
+  line-height: 22px;
+}
 
-.sponsor-brands [lang="en"] {
-  color: var(--muted);
+.sponsor-name > * {
+  border-block-end: 1px solid var(--sponsor-underline);
+}
+
+.sponsor-name strong {
+  padding-inline-end: 10px;
+  font-weight: 600;
+}
+
+.sponsor-name [lang="en"] {
+  justify-self: start;
+  max-width: 100%;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
-.sponsor-brands a:is(:hover, :focus-visible) strong {
-  text-decoration: underline;
-  text-decoration-skip-ink: none;
-  text-underline-offset: 4px;
+@media (any-hover: hover) {
+  .sponsor-brands a:hover {
+    --sponsor-underline: currentColor;
+  }
 }
 
 .sponsor-brands a:focus-visible {
