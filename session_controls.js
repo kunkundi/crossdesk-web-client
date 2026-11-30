@@ -22,7 +22,6 @@
       this.page = "main";
       this.orbPosition = null;
       this.keyboardPosition = null;
-      this.mousePosition = null;
       this.mouseVisible = false;
       this.drag = null;
       this.suppressClick = false;
@@ -79,21 +78,7 @@
           y: b.bottom - keyboard.offsetHeight };
         this.keyboardPosition = this.place(keyboard, kp.x, kp.y, b);
       }
-      if (mouse.style.display !== "none") {
-        const preferred = this.mousePosition || { x: b.right - mouse.offsetWidth - 8,
-          y: b.bottom - mouse.offsetHeight - 16 };
-        const x = clamp(preferred.x, b.left, b.right - mouse.offsetWidth);
-        let y = clamp(preferred.y, b.top, b.bottom - mouse.offsetHeight);
-        if (keyboard.style.display !== "none") {
-          const kb = keyboard.getBoundingClientRect();
-          if (x < kb.right && x + mouse.offsetWidth > kb.left &&
-              y < kb.bottom && y + mouse.offsetHeight > kb.top) {
-            const above = kb.top - mouse.offsetHeight - 6;
-            y = above >= b.top ? above : kb.bottom + 6;
-          }
-        }
-        this.place(mouse, x, y, b);
-      }
+      control.virtualMouse.layout(mouse.style.display === "none" ? null : b);
       control.constrainViewport();
     }
 
@@ -101,7 +86,7 @@
       this.active = true;
       this.videoReady = false;
       this.mouseVisible = true;
-      this.mousePosition = null;
+      control.virtualMouse.target = null;
       this.orbPosition = null;
       this.keyboardPosition = null;
       control.setMouseMode("relative");
@@ -191,6 +176,7 @@
       const visible = this.active && this.connected && this.videoReady && this.mouseVisible;
       if (!visible && this.drag?.target === mouse) this.endDrag(null, true);
       mouse.style.display = visible ? "flex" : "none";
+      if (!this.active) control.virtualMouse.layout(null);
       byId("session-mouse-label").textContent = this.mouseVisible ? "收起鼠标" : "虚拟鼠标";
       byId("session-mouse").setAttribute("aria-pressed", String(this.mouseVisible));
       byId("session-mouse-mode-label").textContent = control.state.mobileControlMode === "relative" ? "相对鼠标" : "绝对鼠标";
@@ -401,10 +387,15 @@
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       event.preventDefault();
       drag.moved = true;
+      if (drag.target === mouse) {
+        control.virtualMouse.moveBy(dx, dy, true);
+        drag.x = point.clientX;
+        drag.y = point.clientY;
+        return;
+      }
       if (drag.target === orb) this.close();
       const position = this.place(drag.target, drag.left + dx, drag.top + dy);
       if (drag.target === orb) this.orbPosition = position;
-      else if (drag.target === mouse) this.mousePosition = position;
       else this.keyboardPosition = position;
       this.layout();
     }
@@ -442,9 +433,7 @@
         const step = steps[event.key];
         if (!step) return;
         event.preventDefault();
-        const rect = mouse.getBoundingClientRect();
-        this.mousePosition = this.place(mouse, rect.left + step[0], rect.top + step[1]);
-        this.layout();
+        control.virtualMouse.moveBy(...step);
       });
       document.addEventListener("mousemove", event => this.moveDrag(event));
       document.addEventListener("touchmove", event => this.moveDrag(event), { passive: false });

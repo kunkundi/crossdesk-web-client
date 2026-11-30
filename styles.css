@@ -705,6 +705,13 @@ video {
   user-select: none;
   -webkit-user-select: none;
 }
+#virtual-mouse-pointer {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  overflow: visible;
+  pointer-events: none;
+}
 #virtual-mouse button {
   position: relative;
   min-width: 0;

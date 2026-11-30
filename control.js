@@ -257,6 +257,80 @@
     }
   }
 
+  // Keep the target in remote coordinates. The extra video translation leaves
+  // room for the panel at the edges without changing the click location.
+  class VirtualMousePointer {
+    constructor(control) {
+      this.control = control;
+      this.panel = document.getElementById("virtual-mouse");
+      this.arrow = document.getElementById("virtual-mouse-pointer");
+      this.bounds = null;
+      this.target = null;
+      this.tip = null;
+      this.pan = { x: 0, y: 0 };
+    }
+
+    get position() { return this.bounds ? this.target : null; }
+
+    layout(bounds = this.bounds, fixedTip = null) {
+      this.bounds = bounds;
+      const { video, virtualKeyboard } = this.control.elements;
+      if (!bounds) {
+        if (this.pan.x || this.pan.y) {
+          video.style.translate = "";
+          this.control.ensureVideoRect();
+        }
+        this.pan = { x: 0, y: 0 };
+        this.tip = null;
+        return;
+      }
+      this.control.ensureVideoRect();
+      const rect = this.control.state.videoRect;
+      if (!rect?.width || !rect.height) return;
+      const width = this.panel.offsetWidth;
+      const lift = this.arrow.getBoundingClientRect().height;
+      const height = lift + this.panel.offsetHeight;
+      const right = Math.max(bounds.left, bounds.right - width);
+      const bottom = Math.max(bounds.top, bounds.bottom - height);
+      const left = rect.left - this.pan.x, top = rect.top - this.pan.y;
+      if (fixedTip || !this.target) {
+        const tip = fixedTip || { x: right - 8, y: bottom - 16 };
+        this.target = { x: clamp01((tip.x - left) / rect.width), y: clamp01((tip.y - top) / rect.height) };
+      }
+      const projectedX = left + this.target.x * rect.width;
+      const projectedY = top + this.target.y * rect.height;
+      const x = clamp(projectedX, bounds.left, right);
+      let y = clamp(projectedY, bounds.top, bottom);
+      const kb = virtualKeyboard?.getBoundingClientRect();
+      if (kb?.height && x < kb.right && x + width > kb.left && y < kb.bottom && y + height > kb.top) {
+        const above = kb.top - height - 6;
+        y = above >= bounds.top ? above : clamp(kb.bottom + 6, bounds.top, bottom);
+      }
+      this.tip = { x, y };
+      const dx = x - projectedX, dy = y - projectedY;
+      if (dx !== this.pan.x || dy !== this.pan.y) {
+        this.pan = { x: dx, y: dy };
+        video.style.translate = dx || dy ? `${dx}px ${dy}px` : "";
+        this.control.ensureVideoRect();
+      }
+      this.panel.style.left = x + "px";
+      this.panel.style.top = (y + lift) + "px";
+    }
+
+    moveTo(point, fromGrip = false) {
+      this.target = { x: clamp01(point.x), y: clamp01(point.y) };
+      this.layout();
+      this.control.state.normalizedPos = { ...this.target };
+      this.control.sendMouseAction({ ...this.target, flag: MouseFlag.move }, fromGrip);
+    }
+
+    moveBy(dx, dy, fromGrip = false) {
+      const rect = this.control.state.videoRect;
+      if (!this.position || !rect?.width || !rect.height || (!dx && !dy)) return;
+      this.moveTo({ x: this.target.x + dx / rect.width, y: this.target.y + dy / rect.height }, fromGrip);
+    }
+  }
+
   class ControlManager {
     constructor() {
       this.dataChannel = null;
@@ -316,6 +390,7 @@
         currentTranslateY: 0,
       };
 
+      this.virtualMouse = new VirtualMousePointer(this);
       this.lockedPanel = new LockedPanelController(this);
 
       this.onPointerLockChange = this.onPointerLockChange.bind(this);
@@ -343,7 +418,10 @@
       video.style.pointerEvents = "auto";
       video.tabIndex = 0;
 
-      video.addEventListener("resize", () => this.constrainViewport());
+      video.addEventListener("resize", () => {
+        this.constrainViewport();
+        this.virtualMouse.layout();
+      });
       this.bindPointerLockEvents();
       this.bindPointerListeners();
       this.bindKeyboardListeners();
@@ -434,9 +512,13 @@
       }
     }
 
-    sendMouseAction({ x, y, flag, scroll = 0 }) {
-      // Don't send mouse events while dragging UI elements
-      if (this.isDraggingAnyElement()) {
+    sendTouchMouseAction(flag, scroll = 0) {
+      if (this.virtualMouse.position) this.state.normalizedPos = { ...this.virtualMouse.position };
+      this.sendMouseAction({ ...this.state.normalizedPos, flag, scroll });
+    }
+
+    sendMouseAction({ x, y, flag, scroll = 0 }, fromGrip = false) {
+      if (this.isDraggingAnyElement() && !fromGrip) {
         return;
       }
 
@@ -813,7 +895,9 @@
       if (!this.state.videoRect) return;
 
       const touches = Array.from(event.changedTouches);
-      const surface = this.state.mobileControlMode === "relative" ? this.visibleViewport() : this.state.videoRect;
+      const useVirtualMouse = !!this.virtualMouse.position;
+      const surface = useVirtualMouse || this.state.mobileControlMode === "relative"
+        ? this.visibleViewport() : this.state.videoRect;
       if (touches.some(touch => !containsPoint(surface, touch.clientX, touch.clientY) ||
           this.isInsidePanel(touch.clientX, touch.clientY))) {
         if (this.state.touchGesture) this.state.touchGesture.cancelled = true;
@@ -826,11 +910,12 @@
           startedAt: Date.now(),
           points: new Map(),
           moved: false,
-          cancelled: this.virtualPresses.size > 0 || !this.isInsideVideo(touches[0].clientX, touches[0].clientY),
+          cancelled: this.virtualPresses.size > 0 ||
+            (!useVirtualMouse && !this.isInsideVideo(touches[0].clientX, touches[0].clientY)),
         };
         const touch = touches[0];
         this.state.touchLastPos = { x: touch.clientX, y: touch.clientY };
-        if (this.state.mobileControlMode === "absolute") {
+        if (this.state.mobileControlMode === "absolute" && !useVirtualMouse) {
           this.updateNormalizedFromClient(touch.clientX, touch.clientY);
           this.sendMouseAction({
             ...this.state.normalizedPos,
@@ -873,6 +958,7 @@
           gesture.cancelled = true;
         }
       }
+      const surface = this.virtualMouse.position ? this.visibleViewport() : this.state.videoRect;
       for (const touch of Array.from(touches)) {
         const start = gesture.points.get(touch.identifier);
         if (!start) {
@@ -888,7 +974,7 @@
         }
         if (
           this.isInsidePanel(touch.clientX, touch.clientY) ||
-          !this.isInsideVideo(touch.clientX, touch.clientY)
+          !containsPoint(surface, touch.clientX, touch.clientY)
         ) {
           gesture.cancelled = true;
         }
@@ -921,6 +1007,19 @@
         gesture.points.has(touch.identifier),
       );
       if (!touch || this.isDraggingAnyElement()) return;
+
+      if (this.virtualMouse.position) {
+        if (!gesture.moved) return;
+        if (this.state.mobileControlMode === "absolute" && !this.virtualPresses.size) {
+          if (!this.isInsideVideo(touch.clientX, touch.clientY) || this.isInsidePanel(touch.clientX, touch.clientY)) return;
+          this.updateNormalizedFromClient(touch.clientX, touch.clientY);
+          this.virtualMouse.moveTo(this.state.normalizedPos);
+        } else if (this.state.touchLastPos) {
+          this.virtualMouse.moveBy(touch.clientX - this.state.touchLastPos.x, touch.clientY - this.state.touchLastPos.y);
+        }
+        this.state.touchLastPos = { x: touch.clientX, y: touch.clientY };
+        return;
+      }
 
       if (this.state.mobileControlMode === "absolute") {
         if (!this.isInsideVideo(touch.clientX, touch.clientY) || this.isInsidePanel(touch.clientX, touch.clientY)) return;
@@ -961,14 +1060,8 @@
 
       // Wait for all fingers so a two-finger tap never sends a left click first.
       const button = gesture.points.size === 2 ? 2 : 0;
-      this.sendMouseAction({
-        ...this.state.normalizedPos,
-        flag: this.buttonToFlag(button, true),
-      });
-      this.sendMouseAction({
-        ...this.state.normalizedPos,
-        flag: this.buttonToFlag(button, false),
-      });
+      this.sendTouchMouseAction(this.buttonToFlag(button, true));
+      this.sendTouchMouseAction(this.buttonToFlag(button, false));
 
       if (button === 0) {
         if (
@@ -1142,7 +1235,7 @@
             y: point.clientY, remainder: 0 });
           button.classList?.add("is-pressed");
           if (this.state.touchGesture) this.state.touchGesture.cancelled = true;
-          if (key !== null) this.sendMouseAction({ ...this.state.normalizedPos, flag: this.buttonToFlag(key, true) });
+          if (key !== null) this.sendTouchMouseAction(this.buttonToFlag(key, true));
         };
         button.addEventListener("touchstart", start, { passive: false });
         button.addEventListener("mousedown", start);
@@ -1151,8 +1244,8 @@
           if (event.detail !== 0 || !this.isChannelOpen() || this.virtualPresses.has(button)) return;
           if (key === null) this.stepVirtualWheel(1);
           else {
-            this.sendMouseAction({ ...this.state.normalizedPos, flag: this.buttonToFlag(key, true) });
-            this.sendMouseAction({ ...this.state.normalizedPos, flag: this.buttonToFlag(key, false) });
+            this.sendTouchMouseAction(this.buttonToFlag(key, true));
+            this.sendTouchMouseAction(this.buttonToFlag(key, false));
           }
         });
       }
@@ -1332,7 +1425,7 @@
     sendWheelSteps(steps) {
       // One remote wheel unit for every 10 CSS pixels. Down is negative on the host.
       for (let i = 0; i < Math.min(Math.abs(steps), 32); i++) {
-        this.sendMouseAction({ ...this.state.normalizedPos, flag: MouseFlag.wheel_vertical, scroll: -Math.sign(steps) });
+        this.sendTouchMouseAction(MouseFlag.wheel_vertical, -Math.sign(steps));
       }
     }
 
@@ -1363,15 +1456,19 @@
           this.sendWheelSteps(steps);
         } else if (dx || dy) {
           this.ensureVideoRect();
-          this.moveRelativePointer(dx * 2, dy * 2);
-          this.sendMouseAction({ ...this.state.normalizedPos, flag: MouseFlag.move });
+          if (this.virtualMouse.position) {
+            this.virtualMouse.moveBy(dx, dy);
+          } else {
+            this.moveRelativePointer(dx * 2, dy * 2);
+            this.sendMouseAction({ ...this.state.normalizedPos, flag: MouseFlag.move });
+          }
         }
       }
     }
 
     releaseVirtualPress(button, press) {
       if (press.key !== null) {
-        this.sendMouseAction({ ...this.state.normalizedPos, flag: this.buttonToFlag(press.key, false) });
+        this.sendTouchMouseAction(this.buttonToFlag(press.key, false));
       }
       this.virtualPresses.delete(button);
       button.classList?.remove("is-pressed");
@@ -1625,16 +1722,21 @@
       this.state.currentTranslateX = x;
       this.state.currentTranslateY = y;
       video.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+      // Zooming or panning changes the remote pixel under a stationary tip.
+      this.virtualMouse.layout(this.virtualMouse.bounds, this.virtualMouse.tip);
       this.ensureVideoRect();
     }
 
     resetZoom() {
+      const viewChanged = this.state.currentScale !== 1 ||
+        this.state.currentTranslateX !== 0 || this.state.currentTranslateY !== 0;
       this.state.lastDoubleTapTime = 0;
       this.state.edgePanned = false;
       this.state.currentScale = this.state.initialScale = 1;
       this.state.currentTranslateX = this.state.currentTranslateY = 0;
       this.state.initialTranslateX = this.state.initialTranslateY = 0;
       if (this.elements.video) this.elements.video.style.transform = "";
+      if (viewChanged) this.virtualMouse.layout(this.virtualMouse.bounds, this.virtualMouse.tip);
     }
   }
 
