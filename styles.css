@@ -200,56 +200,68 @@ body {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  max-width: 480px;
-  padding: 4px 8px;
+  column-gap: 11px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px clamp(16px, 2.5vw, 32px) 4px 8px;
   border-block: 1px solid var(--line);
   background: rgb(255 255 255 / 88%);
 }
 
 .connection-sponsors h2 {
-  margin: 0;
+  align-self: stretch;
+  display: grid;
+  align-items: center;
+  margin: 6px 0;
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid var(--line);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
+  line-height: 1.5;
 }
 
 .sponsor-viewport {
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  border-left: 1px solid var(--line);
   scrollbar-width: thin;
 }
 
 .sponsor-brands {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  width: max-content;
+  flex-wrap: wrap;
+  column-gap: 20px;
 }
 
 .sponsor-brands a {
-  display: flex;
+  /* In a shared row each link fits its name. On separate rows both grow to the same width. */
+  flex: 1 0 max-content;
+  max-width: min(100%, 13.5em);
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 5.25em;
   align-items: center;
-  gap: 8px;
+  column-gap: 10px;
   min-height: 44px;
-  padding-inline: 8px;
   color: var(--ink);
   font-size: 14px;
-  font-weight: 600;
   text-decoration: none;
 }
 
 .sponsor-brands img {
   object-fit: contain;
-  mix-blend-mode: multiply;
+  border-radius: 4px;
 }
 
-.sponsor-brands [aria-hidden] {
-  color: var(--primary-color);
+.sponsor-brands strong { font-weight: 600; }
+
+.sponsor-brands [lang="en"] {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
-.sponsor-brands a:is(:hover, :focus-visible) > span {
+.sponsor-brands a:is(:hover, :focus-visible) strong {
   text-decoration: underline;
   text-decoration-skip-ink: none;
   text-underline-offset: 4px;
@@ -1012,15 +1024,6 @@ select:focus {
   .connection-intro p {
     font-size: 14px;
     line-height: 1.7;
-  }
-
-  .connection-sponsors {
-    gap: 6px;
-  }
-
-  .sponsor-brands img {
-    width: 40px;
-    height: 40px;
   }
 }
 
