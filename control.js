@@ -22,6 +22,14 @@
   const TAP_MAX_DURATION = 300;
   const TAP_MOVE_TOLERANCE = 10;
   const PINCH_SPAN_TOLERANCE = 6;
+  const MOUSE_MODE_STORAGE_KEY = "crossdesk.mouseMode";
+
+  function loadMouseMode() {
+    try {
+      if (window.localStorage.getItem(MOUSE_MODE_STORAGE_KEY) === "absolute") return "absolute";
+    } catch (_) { /* Storage may be disabled. */ }
+    return "relative";
+  }
 
   const POINTER_INSET = 18;
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -371,7 +379,7 @@
         pointerLockToastTimer: null,
         videoRect: null,
         isMobile: false,
-        mobileControlMode: "relative", // "absolute" or "relative"
+        mobileControlMode: loadMouseMode(),
         touchGesture: null,
         touchLastPos: null,
         desktopPointerCalibrated: false,
@@ -867,26 +875,27 @@
 
     onWheel(event) {
       if (this.state.pointerLocked && this.lockedPanel.wheel(event)) return;
-      const now = Date.now();
-      if (now - this.state.lastWheelAt < 50) return;
-      this.state.lastWheelAt = now;
       const { x, y } = this.getPointerPosition(event);
       this.ensureVideoRect();
       if (this.isInsidePanel(x, y)) return;
       if (!this.isInsideVideo(x, y) && !(this.state.edgePanned && this.hasRelativeDesktopPointer())) return;
-      this.mapDesktopPointer(x, y);
 
       const isHorizontalWheel = event.deltaY === 0;
-      const scrollDelta = isHorizontalWheel ? event.deltaX : -event.deltaY;
+      // The host expects wheel notches and treats positive vertical steps as up.
+      const step = Math.sign(isHorizontalWheel ? event.deltaX : -event.deltaY);
+      if (!step) return;
+      event.preventDefault();
+      const now = Date.now();
+      if (now - this.state.lastWheelAt < 50) return;
+      this.state.lastWheelAt = now;
+      this.mapDesktopPointer(x, y);
       this.sendMouseAction({
         ...this.state.normalizedPos,
         flag: isHorizontalWheel
           ? MouseFlag.wheel_horizontal
           : MouseFlag.wheel_vertical,
-        // Browser deltaY is positive when scrolling down; the host uses up.
-        scroll: scrollDelta,
+        scroll: step,
       });
-      event.preventDefault();
     }
 
     onTouchStart(event) {
@@ -1211,6 +1220,9 @@
       if (mode !== "absolute" && mode !== "relative") return;
       this.cancelLocalInput();
       this.state.mobileControlMode = mode;
+      try {
+        window.localStorage.setItem(MOUSE_MODE_STORAGE_KEY, mode);
+      } catch (_) { /* Keep the selection in memory when storage is unavailable. */ }
       this.state.lastPointerPos = null;
       this.state.pointerLockFailed = false;
       if (mode === "absolute" && this.state.pointerLocked) document.exitPointerLock?.();

@@ -89,7 +89,6 @@
       control.virtualMouse.target = null;
       this.orbPosition = null;
       this.keyboardPosition = null;
-      control.setMouseMode("relative");
       control.hideVirtualKeyboard();
       this.close();
     }
