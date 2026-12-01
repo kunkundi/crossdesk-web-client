@@ -24,6 +24,97 @@
   const PINCH_SPAN_TOLERANCE = 6;
   const MOUSE_MODE_STORAGE_KEY = "crossdesk.mouseMode";
 
+  const MODIFIER_VKS = new Set([0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C, 0x14]);
+  const CODE_TO_VK = {
+    ShiftLeft: 0xA0,
+    ShiftRight: 0xA1,
+    ControlLeft: 0xA2,
+    ControlRight: 0xA3,
+    AltLeft: 0xA4,
+    AltRight: 0xA5,
+    MetaLeft: 0x5B,
+    OSLeft: 0x5B,
+    MetaRight: 0x5C,
+    OSRight: 0x5C,
+    CapsLock: 0x14,
+    Escape: 0x1B,
+    Enter: 0x0D,
+    NumpadEnter: 0x0D,
+    Space: 0x20,
+    Backspace: 0x08,
+    Tab: 0x09,
+    PrintScreen: 0x2C,
+    Insert: 0x2D,
+    Delete: 0x2E,
+    Home: 0x24,
+    End: 0x23,
+    PageUp: 0x21,
+    PageDown: 0x22,
+    ArrowLeft: 0x25,
+    ArrowUp: 0x26,
+    ArrowRight: 0x27,
+    ArrowDown: 0x28,
+    NumLock: 0x90,
+    NumpadDecimal: 0x6E,
+    NumpadDivide: 0x6F,
+    NumpadMultiply: 0x6A,
+    NumpadSubtract: 0x6D,
+    NumpadAdd: 0x6B,
+    Semicolon: 0xBA,
+    Equal: 0xBB,
+    Comma: 0xBC,
+    Minus: 0xBD,
+    Period: 0xBE,
+    Slash: 0xBF,
+    Backquote: 0xC0,
+    BracketLeft: 0xDB,
+    Backslash: 0xDC,
+    BracketRight: 0xDD,
+    Quote: 0xDE,
+    IntlBackslash: 0xE2,
+  };
+  for (let i = 0; i < 26; i++) {
+    CODE_TO_VK[`Key${String.fromCharCode(65 + i)}`] = 0x41 + i;
+  }
+  for (let i = 0; i <= 9; i++) {
+    CODE_TO_VK[`Digit${i}`] = 0x30 + i;
+    CODE_TO_VK[`Numpad${i}`] = 0x60 + i;
+  }
+  for (let i = 1; i <= 12; i++) {
+    CODE_TO_VK[`F${i}`] = 0x70 + (i - 1);
+  }
+
+  const SHIFTED_KEY_TO_VK = {
+    "!": 0x31, "@": 0x32, "#": 0x33, "$": 0x34, "%": 0x35,
+    "^": 0x36, "&": 0x37, "*": 0x38, "(": 0x39, ")": 0x30,
+    "_": 0xBD, "+": 0xBB, "{": 0xDB, "}": 0xDD, "|": 0xDC,
+    ":": 0xBA, "\"": 0xDE, "<": 0xBC, ">": 0xBE, "?": 0xBF, "~": 0xC0,
+  };
+
+  const normalizeKeyValue = (keyValue, location = 0) => {
+    const vk = keyValue | 0;
+    if (vk === 16) return location === 2 ? 0xA1 : 0xA0;
+    if (vk === 17) return location === 2 ? 0xA3 : 0xA2;
+    if (vk === 18) return location === 2 ? 0xA5 : 0xA4;
+    if (vk === 93) return 0x5C;
+    if (vk === 59) return 0xBA;
+    if (vk === 61) return 0xBB;
+    if (vk === 173) return 0xBD;
+    return vk;
+  };
+
+  const resolveKeyEventVk = (event) => {
+    if (event?.code && Object.prototype.hasOwnProperty.call(CODE_TO_VK, event.code)) {
+      return CODE_TO_VK[event.code];
+    }
+    if (typeof event?.key === "string" && Object.prototype.hasOwnProperty.call(SHIFTED_KEY_TO_VK, event.key)) {
+      return SHIFTED_KEY_TO_VK[event.key];
+    }
+    const raw = event?.keyCode ?? event?.which ?? 0;
+    if (raw === 229) return 0;
+    return normalizeKeyValue(raw, event?.location ?? 0);
+  };
+
   function loadMouseMode() {
     try {
       if (window.localStorage.getItem(MOUSE_MODE_STORAGE_KEY) === "absolute") return "absolute";
@@ -362,6 +453,7 @@
 
       this.pressedMouseButtons = new Set();
       this.pressedKeyboardKeys = new Set();
+      this.pressedKeysByToken = new Map();
       this.lockedCursor = null;
 
       this.virtualKeyTimers = new Map(); // Store timers for each key element
@@ -375,6 +467,7 @@
         normalizedPos: { x: 0.5, y: 0.5 },
         lastPointerPos: null,
         lastWheelAt: 0,
+        remotePlatform: "unknown",
         draggingPanel: false, // Track if status panel is being dragged
         pointerLockToastTimer: null,
         videoRect: null,
@@ -449,6 +542,7 @@
         this.state.pointerLockFailed = false;
         this.state.lastPointerPos = null;
         this.state.desktopPointerCalibrated = false;
+        this.state.remotePlatform = "unknown";
         this.clearPendingMotion();
         this.motionChannel = null;
         this.inputProtocol = false;
@@ -456,6 +550,15 @@
         this.inputSequence = 0;
       }
       this.dataChannel = channel;
+      channel?.addEventListener?.("message", (event) => {
+        if (channel !== this.dataChannel || typeof event?.data !== "string" || event.data.length > 65536) return;
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg?.type === ControlType.host_infomation && typeof msg.host_info?.platform === "string") {
+            this.state.remotePlatform = msg.host_info.platform;
+          }
+        } catch (_) {}
+      });
     }
 
     setMotionChannel(channel) {
@@ -554,10 +657,12 @@
     }
 
     sendKeyboardAction(keyValue, isDown) {
+      const normalized = normalizeKeyValue(keyValue);
+      if (!normalized) return;
       const action = {
         type: ControlType.keyboard,
         keyboard: {
-          key_value: keyValue | 0,
+          key_value: normalized,
           flag: isDown ? 0 : 1,
         },
       };
@@ -700,6 +805,7 @@
     releaseKeyboardKeys() {
       for (const key of this.pressedKeyboardKeys) this.sendKeyboardAction(key, false);
       this.pressedKeyboardKeys.clear();
+      this.pressedKeysByToken.clear();
     }
 
     isLocalKeyboardTarget(target) {
@@ -1179,6 +1285,24 @@
       };
     }
 
+    syncModifierPair(leftVk, rightVk, isHeld) {
+      const currentlyHeld = this.pressedKeyboardKeys.has(leftVk) || this.pressedKeyboardKeys.has(rightVk);
+      if (isHeld && !currentlyHeld) {
+        this.pressedKeyboardKeys.add(leftVk);
+        this.pressedKeysByToken.set(`__sync_${leftVk}`, leftVk);
+        this.sendKeyboardAction(leftVk, true);
+      } else if (!isHeld && currentlyHeld) {
+        for (const vk of [leftVk, rightVk]) {
+          if (this.pressedKeyboardKeys.delete(vk)) {
+            this.sendKeyboardAction(vk, false);
+          }
+        }
+        for (const [token, vk] of [...this.pressedKeysByToken.entries()]) {
+          if (vk === leftVk || vk === rightVk) this.pressedKeysByToken.delete(token);
+        }
+      }
+    }
+
     bindKeyboardListeners() {
       document.addEventListener(
         "keydown",
@@ -1191,8 +1315,33 @@
             event.preventDefault();
           }
 
-          if (event.repeat) return;
-          const key = event.keyCode ?? 0;
+          const key = resolveKeyEventVk(event);
+          if (!key) return;
+
+          // Never repeat modifier keys (e.g. holding Shift must not emit repeated
+          // flagsChanged events, which would interfere with Shift-tap IME toggle).
+          if (event.repeat && MODIFIER_VKS.has(key)) return;
+
+          if (!MODIFIER_VKS.has(key)) {
+            const impliedShift = !event.code &&
+              typeof event.key === "string" &&
+              Object.prototype.hasOwnProperty.call(SHIFTED_KEY_TO_VK, event.key);
+            const wantShift = !!event.shiftKey || impliedShift;
+            this.syncModifierPair(0xA0, 0xA1, wantShift);
+            if (!event.ctrlKey) this.syncModifierPair(0xA2, 0xA3, false);
+            if (!event.altKey) this.syncModifierPair(0xA4, 0xA5, false);
+            if (!event.metaKey) this.syncModifierPair(0x5B, 0x5C, false);
+
+            if (impliedShift && !event.shiftKey) {
+              this.sendKeyboardAction(key, true);
+              this.sendKeyboardAction(key, false);
+              this.syncModifierPair(0xA0, 0xA1, false);
+              return;
+            }
+          }
+
+          const token = event.code || `vk_${key}`;
+          this.pressedKeysByToken.set(token, key);
           this.pressedKeyboardKeys.add(key);
           this.sendKeyboardAction(key, true);
         },
@@ -1203,7 +1352,13 @@
         "keyup",
         (event) => {
           if (!this.isChannelOpen()) return;
-          const key = event.keyCode ?? 0;
+          const token = event.code || `vk_${resolveKeyEventVk(event)}`;
+          const mapped = this.pressedKeysByToken.get(token);
+          const key = mapped ?? resolveKeyEventVk(event);
+          this.pressedKeysByToken.delete(token);
+
+          const stillHeldByOtherToken = [...this.pressedKeysByToken.values()].includes(key);
+          if (stillHeldByOtherToken) return;
           if (!this.pressedKeyboardKeys.delete(key)) return;
 
           if (event.cancelable) {

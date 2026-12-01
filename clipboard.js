@@ -294,8 +294,8 @@
           const control = window.CrossDeskControl;
           // Releasing the remote modifiers while waiting must not break the
           // next shortcut when the user is still physically holding Ctrl/Cmd.
-          for (const [modifier, held] of [[17, event.ctrlKey], [91, event.metaKey], [16, event.shiftKey], [18, event.altKey]]) {
-            if (held && key !== modifier && !control.pressedKeyboardKeys.has(modifier)) {
+          for (const [modifier, rawKey, held] of [[0xA2, 17, event.ctrlKey], [0x5B, 91, event.metaKey], [0xA0, 16, event.shiftKey], [0xA4, 18, event.altKey]]) {
+            if (held && key !== rawKey && key !== modifier && !control.pressedKeyboardKeys.has(modifier)) {
               control.pressedKeyboardKeys.add(modifier);
               control.sendKeyboardAction(modifier, true);
             }
@@ -305,7 +305,8 @@
         return false;
       }
       if (event.repeat) { event.preventDefault(); return true; }
-      this.pasteKeys = key === 45 ? [16, 45] : [event.metaKey ? 91 : 17, 86];
+      const pasteMod = (event.metaKey || window.CrossDeskControl?.state?.remotePlatform === "macos") ? 0x5B : 0xA2;
+      this.pasteKeys = key === 45 ? [0xA0, 45] : [pasteMod, 86];
       this.releasedForPaste = true;
       window.CrossDeskControl.releaseKeyboardKeys();
       if (this.apiAvailable && this.readGranted) {
@@ -322,7 +323,8 @@
       const control = window.CrossDeskControl;
       if (!this.ready || !control.isChannelOpen() || control.isLocalKeyboardTarget(event.target)) return false;
       event.preventDefault();
-      const keys = this.pasteKeys || [17, 86];
+      const defaultPasteMod = control.state?.remotePlatform === "macos" ? 0x5B : 0xA2;
+      const keys = this.pasteKeys || [defaultPasteMod, 86];
       const token = ++this.pasteToken;
       control.releaseKeyboardKeys();
       void this.pasteText(event.clipboardData?.getData("text/plain") || "", keys, token);
