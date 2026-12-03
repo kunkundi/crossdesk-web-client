@@ -1963,7 +1963,7 @@ window.CrossDeskSession = {
   defaultVideoSettings: DEFAULT_VIDEO_SETTINGS,
   requestVideoSettings(values) { return pc?.crossdeskVideoSettings?.request(values) || false; },
   requestDisplayResolution(resolutions, displayId, displayKey, mode) {
-    if (resolutions !== pc?.crossdeskDisplayResolutions ||
+    if (control.viewOnly || resolutions !== pc?.crossdeskDisplayResolutions ||
         elements.displaySelect?.value !== String(displayId)) return false;
     return resolutions?.request(displayId, displayKey, mode) || false;
   },

@@ -49,6 +49,7 @@ Click the floating CrossDesk icon to open the menu; drag it to reposition it.
 | Control | Purpose |
 | --- | --- |
 | Keyboard / virtual mouse | Physical input on desktop; virtual keys, clicks, scrolling, and dragging on touch devices |
+| View only | Pause remote input, new file transfers and clipboard sync for this connection. Audio continues. On touchscreens, pinch to zoom the local view and drag with two fingers to pan while zoomed in. Click again to resume control. |
 | Mouse mode | Relative movement by default; switch to absolute positioning when needed |
 | Video settings | Current screen resolution, quality level, frame rate, and smoothness/detail preference, subject to host support |
 | Network status / displays | Inspect live connection metrics and switch received video tracks |

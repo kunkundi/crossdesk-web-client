@@ -240,6 +240,13 @@
               </header>
               <div class="session-menu-body">
                 <div id="session-page-main" class="session-grid" data-session-page="main">
+                  <button type="button" id="session-view-only" class="session-tile" data-needs-connection aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor" stroke="none">
+                      <path d="M4 2H20Q23 2 23 5V15Q23 18 20 18H13V20H16A1 1 0 0 1 16 22H8A1 1 0 0 1 8 20H11V18H4Q1 18 1 15V5Q1 2 4 2Z M4 4Q3 4 3 5V15Q3 16 4 16H20Q21 16 21 15V5Q21 4 20 4Z"/>
+                      <path d="M5 10Q12 2 19 10Q12 18 5 10Z M14.3 10a2.3 2.3 0 1 0-4.6 0a2.3 2.3 0 1 0 4.6 0Z M13 10a1 1 0 1 1-2 0a1 1 0 1 1 2 0Z"/>
+                    </g></svg>
+                    <span>仅观看</span>
+                  </button>
                   <button type="button" id="session-keyboard" class="session-tile" data-needs-connection><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h1m3 0h1m3 0h1m3 0h1M6 12h1m3 0h1m3 0h1m3 0h1M7 16h10"/></svg><span id="session-keyboard-label">键盘</span></button>
                   <button type="button" id="session-mouse-mode" class="session-tile" ><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v7M6 10h12"/></svg><span id="session-mouse-mode-label">相对鼠标</span></button>
                   <button type="button" id="session-mouse" class="session-tile" data-needs-connection><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v7M6 10h12"/></svg><span id="session-mouse-label">虚拟鼠标</span></button>

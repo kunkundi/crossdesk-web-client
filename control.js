@@ -342,6 +342,7 @@
   class ControlManager {
     constructor() {
       this.dataChannel = null;
+      this.viewOnly = false;
       this.motionChannel = null;
       this.inputProtocol = false;
       this.inputEpoch = 0;
@@ -437,6 +438,16 @@
       this.setupVirtualKeyboard();
     }
 
+    setViewOnly(enabled) {
+      if (this.viewOnly === enabled) return;
+      this.cancelLocalInput();
+      this.hideVirtualKeyboard();
+      this.viewOnly = enabled;
+      this.state.desktopPointerCalibrated = false;
+      this.state.lastPointerPos = null;
+      if (enabled && document.pointerLockElement === this.elements.video) document.exitPointerLock?.();
+    }
+
     setDataChannel(channel) {
       if (channel !== this.dataChannel) {
         this.cancelLocalInput();
@@ -472,6 +483,7 @@
     }
 
     sendMotion(action) {
+      if (this.viewOnly) return;
       this.pendingMotion = action;
       if (this.motionTimer !== null) return;
       const flush = () => {
@@ -502,7 +514,8 @@
     }
 
     send(action) {
-      if (!this.isChannelOpen()) return false;
+      if (!this.isChannelOpen() || (this.viewOnly &&
+          (action.type === ControlType.mouse || action.type === ControlType.keyboard))) return false;
       try {
         // Button/key/display actions form barriers across the reliable and
         // motion streams. Their coordinates supersede pending older motion.
@@ -526,7 +539,7 @@
     }
 
     sendMouseAction({ x, y, flag, scroll = 0 }, fromGrip = false) {
-      if (this.isDraggingAnyElement() && !fromGrip) {
+      if (this.viewOnly || (this.isDraggingAnyElement() && !fromGrip)) {
         return;
       }
 
@@ -590,7 +603,7 @@
     }
 
     sendRawMessage(raw) {
-      if (!this.isChannelOpen()) return false;
+      if (this.viewOnly || !this.isChannelOpen()) return false;
       try {
         this.dataChannel.send(raw);
         return true;
@@ -622,6 +635,7 @@
     onPointerLockChange() {
       this.state.pointerLocked =
         document.pointerLockElement === this.elements.video;
+      if (this.viewOnly && this.state.pointerLocked) { document.exitPointerLock?.(); return; }
       if (this.state.pointerLocked) {
         this.state.pointerLockFailed = false;
         this.ensureVideoRect();
@@ -631,7 +645,7 @@
         this.releaseKeyboardKeys();
         this.resetLockedPointer();
         this.state.videoRect = null;
-        if (this.state.mobileControlMode === "relative") this.showPointerLockToast(
+        if (!this.viewOnly && this.state.mobileControlMode === "relative") this.showPointerLockToast(
           "已退出鼠标锁定，点击远程画面重新锁定",
           3000,
         );
@@ -766,7 +780,7 @@
     }
 
     onPointerDown(event) {
-      if (event.pointerType === "touch" || !this.isChannelOpen()) return;
+      if (this.viewOnly || event.pointerType === "touch" || !this.isChannelOpen()) return;
 
       const button = typeof event.button === "number" ? event.button : 0;
       if (button < 0 || button > 2) return;
@@ -808,7 +822,7 @@
     }
 
     onPointerMove(event) {
-      if (event.pointerType === "touch") return;
+      if (this.viewOnly || event.pointerType === "touch") return;
       const previous = this.state.pointerLocked ? this.state.lockedPointerPos : this.state.lastPointerPos;
       if (this.state.pointerLocked) {
         this.updateLockedPointer(event.movementX, event.movementY);
@@ -874,6 +888,7 @@
     }
 
     onWheel(event) {
+      if (this.viewOnly) return;
       if (this.state.pointerLocked && this.lockedPanel.wheel(event)) return;
       const { x, y } = this.getPointerPosition(event);
       this.ensureVideoRect();
@@ -905,7 +920,7 @@
 
       const touches = Array.from(event.changedTouches);
       const useVirtualMouse = !!this.virtualMouse.position;
-      const surface = useVirtualMouse || this.state.mobileControlMode === "relative"
+      const surface = this.viewOnly || useVirtualMouse || this.state.mobileControlMode === "relative"
         ? this.visibleViewport() : this.state.videoRect;
       if (touches.some(touch => !containsPoint(surface, touch.clientX, touch.clientY) ||
           this.isInsidePanel(touch.clientX, touch.clientY))) {
@@ -924,7 +939,7 @@
         };
         const touch = touches[0];
         this.state.touchLastPos = { x: touch.clientX, y: touch.clientY };
-        if (this.state.mobileControlMode === "absolute" && !useVirtualMouse) {
+        if (!this.viewOnly && this.state.mobileControlMode === "absolute" && !useVirtualMouse) {
           this.updateNormalizedFromClient(touch.clientX, touch.clientY);
           this.sendMouseAction({
             ...this.state.normalizedPos,
@@ -1012,6 +1027,7 @@
         return;
       }
 
+      if (this.viewOnly) return;
       const touch = Array.from(event.touches).find((touch) =>
         gesture.points.has(touch.identifier),
       );
@@ -1069,8 +1085,10 @@
 
       // Wait for all fingers so a two-finger tap never sends a left click first.
       const button = gesture.points.size === 2 ? 2 : 0;
-      this.sendTouchMouseAction(this.buttonToFlag(button, true));
-      this.sendTouchMouseAction(this.buttonToFlag(button, false));
+      if (!this.viewOnly) {
+        this.sendTouchMouseAction(this.buttonToFlag(button, true));
+        this.sendTouchMouseAction(this.buttonToFlag(button, false));
+      }
 
       if (button === 0) {
         if (
@@ -1183,7 +1201,7 @@
       document.addEventListener(
         "keydown",
         (event) => {
-          if (!this.isChannelOpen()) return;
+          if (this.viewOnly || !this.isChannelOpen()) return;
           if (this.isLocalKeyboardTarget(event.target)) return;
           if (window.CrossDeskClipboard?.handleKeyDown(event)) return;
 
@@ -1202,7 +1220,7 @@
       document.addEventListener(
         "keyup",
         (event) => {
-          if (!this.isChannelOpen()) return;
+          if (this.viewOnly || !this.isChannelOpen()) return;
           const key = event.keyCode ?? 0;
           if (!this.pressedKeyboardKeys.delete(key)) return;
 
@@ -1344,7 +1362,7 @@
     }
 
     handleVirtualKeyPress(keyElement, isDown) {
-      if (isDown && !this.isChannelOpen()) return;
+      if (isDown && (this.viewOnly || !this.isChannelOpen())) return;
       const keyCode = parseInt(keyElement.getAttribute("data-keycode"), 10);
       if (isNaN(keyCode)) return;
 

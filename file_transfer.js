@@ -193,6 +193,7 @@
     }
 
     enqueue(files, ids = []) {
+      if (window.CrossDeskControl?.viewOnly) throw new Error("仅观看");
       this.validate(files);
       this.error = "";
       for (let index = 0; index < files.length; index++) {

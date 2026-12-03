@@ -178,6 +178,7 @@
       this.channel.send(data);
     }
     request(message) {
+      if (window.CrossDeskControl?.viewOnly) return Promise.reject(failure("unsupported"));
       if (this.pending.size >= 256) return Promise.reject(failure("busy"));
       const id = ++this.sequence;
       return new Promise((resolve, reject) => {

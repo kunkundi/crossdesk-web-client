@@ -83,6 +83,7 @@
     }
 
     start() {
+      control.setViewOnly(false);
       this.active = true;
       this.videoReady = false;
       this.mouseVisible = true;
@@ -125,7 +126,7 @@
     }
 
     showPage(page) {
-      if (!pageTitles[page]) return;
+      if (!pageTitles[page] || (control.viewOnly && ["files", "clipboard"].includes(page))) return;
       // Match the desktop capability fallback: absent/false means the original
       // file picker and file channels, without opening directory RPC access.
       if (page === "files" && window.CrossDeskFiles?.browser?.supported === true) {
@@ -172,7 +173,10 @@
     }
 
     updateMouse() {
-      const visible = this.active && this.connected && this.videoReady && this.mouseVisible;
+      const visible = !control.viewOnly && this.active && this.connected && this.videoReady && this.mouseVisible;
+      byId("session-view-only").setAttribute("aria-pressed", String(control.viewOnly));
+      for (const id of ["session-keyboard", "session-mouse-mode", "session-mouse", "session-files", "session-clipboard"])
+        byId(id).hidden = control.viewOnly;
       if (!visible && this.drag?.target === mouse) this.endDrag(null, true);
       mouse.style.display = visible ? "flex" : "none";
       if (!this.active) control.virtualMouse.layout(null);
@@ -263,7 +267,7 @@
         }
       }
       if (display) select.value = `${display.width}x${display.height}`;
-      select.disabled = !this.connected || !resolutions?.ready || !display?.modes.length || resolutions.pending;
+      select.disabled = control.viewOnly || !this.connected || !resolutions?.ready || !display?.modes.length || resolutions.pending;
       select.setAttribute("aria-busy", String(!!resolutions?.pending));
       const status = resolutions?.state.status;
       byId("display-resolution-feedback").textContent = !resolutions?.ready ? "连接建立后可调整。"
@@ -499,6 +503,13 @@
         const context = this.resolutionContext;
         const [width, height] = event.target.value.split("x").map(Number);
         if (context) session.requestDisplayResolution(context.owner, context.displayId, context.displayKey, { width, height });
+        this.renderResolutions(window.CrossDeskDisplayResolutions);
+      });
+      byId("session-view-only").addEventListener("click", () => {
+        this.filePickerSession = null;
+        control.setViewOnly(!control.viewOnly);
+        if (control.viewOnly && control.state.isMobile) this.close();
+        else this.updateMouse();
         this.renderResolutions(window.CrossDeskDisplayResolutions);
       });
       byId("session-keyboard").addEventListener("click", () => {

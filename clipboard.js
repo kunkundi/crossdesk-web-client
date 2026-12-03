@@ -42,6 +42,7 @@
     }
 
     get ready() { return !this.closed && this.state === "ready" && this.channel?.readyState === "open"; }
+    get viewOnly() { return window.CrossDeskControl?.viewOnly === true; }
     get apiAvailable() { return window.isSecureContext && !!navigator.clipboard; }
     notify() {
       if (this.closed && window.CrossDeskClipboard !== this) return;
@@ -159,7 +160,7 @@
         return;
       }
       const bytes = new Uint8Array(data, HEADER);
-      if (kind !== TEXT || id !== 0 || !total || total > LIMIT || !bytes.length ||
+      if (this.viewOnly || kind !== TEXT || id !== 0 || !total || total > LIMIT || !bytes.length ||
           offset > total || bytes.length > total - offset || bytes.includes(0)) {
         this.incoming = null; return;
       }
@@ -179,6 +180,7 @@
     }
 
     async sendText(text) {
+      if (this.viewOnly) throw new Error("仅观看");
       if (!this.ready) throw new Error("剪贴板尚未连接，请更新被控端后重新连接。");
       if (this.pending) throw new Error("正在同步剪贴板，请稍后重试。");
       const bytes = encoder.encode(text);
@@ -217,6 +219,7 @@
     }
 
     async sendLocal() {
+      if (this.viewOnly) return;
       if (!this.apiAvailable) { this.feedback("请在手动输入框中粘贴文本", { manualField: "send" }); return; }
       const revision = this.revision;
       try {
@@ -244,13 +247,13 @@
     }
 
     async syncLocal() {
-      if (!this.ready || !this.automatic || !this.readGranted || !focused() ||
+      if (this.viewOnly || !this.ready || !this.automatic || !this.readGranted || !focused() ||
           this.reading || this.writing || this.pending) return;
       this.reading = true;
       const revision = this.revision;
       try {
         const text = await navigator.clipboard.readText();
-        if (!this.ready || !this.automatic || !focused() || revision !== this.revision || this.writing) return;
+        if (this.viewOnly || !this.ready || !this.automatic || !focused() || revision !== this.revision || this.writing) return;
         if (text && text !== this.lastLocal) {
           await this.sendText(text);
           if (!this.closed && revision === this.revision) this.lastLocal = text;
@@ -263,7 +266,7 @@
     }
 
     async writeRemote(manual = true) {
-      if (!this.ready || !this.remoteText || this.writing || !focused()) return;
+      if (this.viewOnly || !this.ready || !this.remoteText || this.writing || !focused()) return;
       if (!this.apiAvailable) { this.feedback("请选中远端文本后复制", { manualField: "receive" }); return; }
       this.writing = true;
       let text;
@@ -273,7 +276,7 @@
           await navigator.clipboard.writeText(text);
           if (this.closed) return;
           this.lastLocal = text;
-        } while (this.remoteText !== text && this.automatic && this.writeGranted && focused());
+        } while (!this.viewOnly && this.remoteText !== text && this.automatic && this.writeGranted && focused());
         this.feedback("已复制到本机", { transient: true });
       } catch (_) {
         if (!manual) this.writeGranted = false;
@@ -319,6 +322,7 @@
     }
 
     handlePaste(event) {
+      if (this.viewOnly) return false;
       const control = window.CrossDeskControl;
       if (!this.ready || !control.isChannelOpen() || control.isLocalKeyboardTarget(event.target)) return false;
       event.preventDefault();

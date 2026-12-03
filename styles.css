@@ -656,6 +656,7 @@ video {
 .session-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .session-landscape .session-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .connected-panel .session-tile { min-height: 64px; display: flex; flex-direction: column; gap: 6px; font-size: 11px; padding: 8px 2px; }
+#session-view-only[aria-pressed="true"] { color: #1262b3; background: #e0edfc; }
 .session-tile svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .audio-icon-volume { display: none; }
 .audio-is-playing .audio-icon-volume { display: block; }
