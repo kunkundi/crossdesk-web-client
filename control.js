@@ -276,6 +276,7 @@
       this.hostPointerMissing = false;
       this.bounds = null;
       this.followsPointer = false;
+      this.manualPosition = null;
     }
 
     layout(bounds = this.bounds) {
@@ -293,11 +294,12 @@
       const right = Math.max(bounds.left, bounds.right - width);
       const bottom = Math.max(bounds.top, bounds.bottom - height);
       const follow = this.followsPointer && rect?.width && rect.height;
-      const left = follow ? clamp(rect.left + point.x * rect.width, bounds.left, right) : right;
+      const x = follow ? rect.left + point.x * rect.width : (this.manualPosition?.x ?? right);
+      const left = clamp(x, bounds.left, right);
       const kb = this.control.elements.virtualKeyboard?.getBoundingClientRect();
       const crossesKeyboard = kb?.height && left < kb.right && left + width > kb.left;
       const overlapsKeyboard = top => crossesKeyboard && top < kb.bottom && top + height > kb.top;
-      let top = bottom;
+      let top = clamp(this.manualPosition?.y ?? bottom, bounds.top, bottom);
       if (follow) {
         const y = rect.top + point.y * rect.height;
         const below = y + 24;
@@ -308,6 +310,16 @@
       }
       this.panel.style.left = left + "px";
       this.panel.style.top = top + "px";
+    }
+
+    moveGripBy(dx, dy) {
+      if (this.followsPointer) {
+        this.moveBy(dx, dy, true);
+      } else if (this.bounds) {
+        const rect = this.panel.getBoundingClientRect();
+        this.manualPosition = { x: rect.left + dx, y: rect.top + dy };
+        this.layout();
+      }
     }
 
     moveBy(dx, dy, fromGrip = false) {
@@ -950,8 +962,8 @@
       if (!this.state.videoRect) return;
 
       const touches = Array.from(event.changedTouches);
-      const surface = this.viewOnly || this.state.mobileControlMode === "relative"
-        ? this.visibleViewport() : this.state.videoRect;
+      // Pinch and pan belong to the entire viewport, including the letterbox.
+      const surface = this.visibleViewport();
       if (touches.some(touch => !containsPoint(surface, touch.clientX, touch.clientY) ||
           this.isInsidePanel(touch.clientX, touch.clientY))) {
         if (this.state.touchGesture) this.state.touchGesture.cancelled = true;
@@ -959,17 +971,20 @@
       }
 
       event.preventDefault();
+      const absolute = this.state.mobileControlMode === "absolute";
+      const absoluteMargin = absolute && touches.some(touch => !this.isInsideVideo(touch.clientX, touch.clientY));
       if (!this.state.touchGesture) {
         this.state.touchGesture = {
           startedAt: Date.now(),
           points: new Map(),
           moved: false,
+          viewportOnly: this.viewOnly || absoluteMargin,
           cancelled: this.virtualPresses.size > 0 ||
             (!this.virtualMouse.bounds && !this.isInsideVideo(touches[0].clientX, touches[0].clientY)),
         };
         const touch = touches[0];
         this.state.touchLastPos = { x: touch.clientX, y: touch.clientY };
-        if (!this.viewOnly && this.state.mobileControlMode === "absolute" && !this.virtualPresses.size) {
+        if (absolute && !this.state.touchGesture.viewportOnly && !this.virtualPresses.size) {
           this.updateNormalizedFromClient(touch.clientX, touch.clientY);
           const last = this.state.lastTap, rect = this.state.videoRect;
           if (touches.length === 1 && last && Date.now() - last.time < TAP_MAX_DURATION &&
@@ -985,6 +1000,10 @@
         }
       }
       const gesture = this.state.touchGesture;
+      if (absoluteMargin) {
+        gesture.cancelled = true;
+        gesture.snappedToLastTap = false;
+      }
       for (const touch of touches) {
         gesture.points.set(touch.identifier, {
           x: touch.clientX,
@@ -1070,7 +1089,7 @@
         return;
       }
 
-      if (this.viewOnly) return;
+      if (gesture.viewportOnly) return;
       const touch = Array.from(event.touches).find((touch) =>
         gesture.points.has(touch.identifier),
       );

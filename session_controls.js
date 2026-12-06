@@ -104,6 +104,7 @@
       this.videoReady = false;
       this.orbPosition = null;
       this.keyboardPosition = null;
+      control.virtualMouse.manualPosition = null;
       control.hideVirtualKeyboard();
       this.close();
     }
@@ -408,7 +409,7 @@
       event.preventDefault();
       drag.moved = true;
       if (drag.target === mouse) {
-        control.virtualMouse.moveBy(dx, dy, true);
+        control.virtualMouse.moveGripBy(dx, dy);
         drag.x = point.clientX;
         drag.y = point.clientY;
         return;
@@ -453,7 +454,7 @@
         const step = steps[event.key];
         if (!step) return;
         event.preventDefault();
-        control.virtualMouse.moveBy(...step);
+        control.virtualMouse.moveGripBy(...step);
       });
       document.addEventListener("mousemove", event => this.moveDrag(event));
       document.addEventListener("touchmove", event => this.moveDrag(event), { passive: false });
