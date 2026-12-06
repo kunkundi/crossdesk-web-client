@@ -81,9 +81,9 @@
     <!-- PWA Manifest (可选，用于更好的Web App体验) -->
     <link rel="manifest" href="manifest.json" />
 
-    <link rel="stylesheet" href="file_manager.css?v=2026.11.18.1">
-    <link rel="stylesheet" href="styles.css?v=2026.11.18.1" />
-    <script src="sponsors.js?v=2026.11.18.1" defer></script>
+    <link rel="stylesheet" href="file_manager.css?v=2026.12.06.1">
+    <link rel="stylesheet" href="styles.css?v=2026.12.06.1" />
+    <script src="sponsors.js?v=2026.12.06.1" defer></script>
     <script
       src="vendor/adapter-9.0.1.min.js"
       onload="console.info('[CrossDesk] Loaded WebRTC adapter from local: vendor/adapter-9.0.1.min.js');"
@@ -212,12 +212,10 @@
 
           <!-- Shared Android/iOS interaction: independent orb, dismissible menu. -->
           <div id="connected-overlay" class="connected-overlay" style="display: none">
+            <div id="cursor-locator" aria-hidden="true" hidden></div>
             <button id="session-menu-shield" type="button" aria-label="关闭控制菜单" hidden></button>
             <div id="virtual-mouse" role="group" aria-label="虚拟鼠标" style="display: none">
-              <svg id="virtual-mouse-pointer" width="18" height="24" viewBox="-1 0 18 24" aria-hidden="true" focusable="false">
-                <path d="M0 0v15l4.7-3.7 4 7 3.2-1.9-4-6.7 6.7-.4Z" fill="white" stroke="black" stroke-width="1" stroke-linejoin="round"/>
-              </svg>
-              <button type="button" id="virtual-mouse-grip" aria-label="拖动虚拟鼠标" title="拖动或使用方向键移动虚拟鼠标"></button>
+              <button type="button" id="virtual-mouse-grip" aria-label="移动远端指针" title="拖动或使用方向键移动远端指针"></button>
               <div class="virtual-mouse-row">
                 <button type="button" id="virtual-left-btn" aria-label="鼠标左键"></button>
                 <button type="button" id="virtual-wheel" aria-label="鼠标滚轮" title="上下滑动或使用上下方向键滚动"></button>
@@ -250,6 +248,7 @@
                   <button type="button" id="session-keyboard" class="session-tile" data-needs-connection><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h1m3 0h1m3 0h1m3 0h1M6 12h1m3 0h1m3 0h1m3 0h1M7 16h10"/></svg><span id="session-keyboard-label">键盘</span></button>
                   <button type="button" id="session-mouse-mode" class="session-tile" ><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v7M6 10h12"/></svg><span id="session-mouse-mode-label">相对鼠标</span></button>
                   <button type="button" id="session-mouse" class="session-tile" data-needs-connection><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v7M6 10h12"/></svg><span id="session-mouse-label">虚拟鼠标</span></button>
+                  <button type="button" id="session-mouse-follow" class="session-tile" data-needs-connection aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 3 4 13 3-5 5-3zM13 15h7v5h-7z"/></svg><span>按键跟随指针</span></button>
                   <button type="button" id="session-display" class="session-tile" data-page="display"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span id="session-display-label">显示器</span></button>
                   <button type="button" id="session-video" class="session-tile" data-page="video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="19" r="2"/></svg><span id="session-video-label">画面设置</span></button>
                   <button type="button" id="audio-toggle" class="session-tile" disabled aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4Z"/><path class="audio-icon-volume" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="audio-icon-mute" d="m17 9 5 6m0-6-5 6"/></svg><span id="audio-toggle-label">静音</span></button>
@@ -419,15 +418,15 @@
     </div>
 
 
-    <script src="control.js?v=2026.11.18.1"></script>
-    <script src="turn_credentials.js?v=2026.11.18.1"></script>
-    <script src="file_download.js?v=2026.11.18.1"></script>
-    <script src="file_browser.js?v=2026.11.18.1"></script>
-    <script src="file_transfer.js?v=2026.11.18.1"></script>
-    <script src="file_manager.js?v=2026.11.18.1"></script>
-    <script src="clipboard.js?v=2026.11.18.1"></script>
-    <script src="display_resolutions.js?v=2026.11.18.1"></script>
-    <script src="web_client.js?v=2026.11.18.1"></script>
-    <script src="session_controls.js?v=2026.11.18.1"></script>
+    <script src="control.js?v=2026.12.06.1"></script>
+    <script src="turn_credentials.js?v=2026.12.06.1"></script>
+    <script src="file_download.js?v=2026.12.06.1"></script>
+    <script src="file_browser.js?v=2026.12.06.1"></script>
+    <script src="file_transfer.js?v=2026.12.06.1"></script>
+    <script src="file_manager.js?v=2026.12.06.1"></script>
+    <script src="clipboard.js?v=2026.12.06.1"></script>
+    <script src="display_resolutions.js?v=2026.12.06.1"></script>
+    <script src="web_client.js?v=2026.12.06.1"></script>
+    <script src="session_controls.js?v=2026.12.06.1"></script>
   </body>
 </html>

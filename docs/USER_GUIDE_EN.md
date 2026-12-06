@@ -30,19 +30,19 @@ For self-hosting, both clients must use the same signaling service. Forking or d
 
 ### Phone and tablet browsers
 
-The virtual mouse appears near the lower right when the first remote frame arrives. **The arrow tip above the panel’s upper-left corner marks the click position.** Drag the top grip to move the pointer and panel together. The grip also works while the floating menu is open.
+The virtual mouse buttons start in the lower-right corner. Drag the grip above the buttons to move the pointer on the remote screen. Turn on “按键跟随指针” in the floating menu to move the buttons with the pointer. The browser remembers both the follow setting and whether the buttons are visible.
 
 | Action | How to use it |
 | --- | --- |
-| Absolute positioning | Switch to “绝对鼠标” and slide on the video to position the pointer under your finger. When the virtual mouse is hidden, tap to click the touched position. |
+| Absolute positioning | Switch to “绝对鼠标”. Tap the video to click the spot under your finger or slide to move the pointer. Both gestures work with the virtual mouse buttons visible. |
 | Relative movement | The default is “相对鼠标”; slide on the video to move the pointer by relative displacement |
-| Left / right click | With the virtual mouse visible, tap the video with one finger to left-click at the arrow tip or two fingers to right-click there. The panel’s left and right buttons also click at the tip. |
+| Left / right click | Tap the video with one finger for a left click or two fingers for a right click. The panel’s left and right buttons click at the remote pointer’s current position. |
 | Drag | Press and slide from the left mouse button; release to finish dragging |
 | Scroll | Slide the center wheel up or down, continuing beyond the button if needed. Lift to stop. |
 | Type keys | Tap “键盘” in the menu; drag the keyboard header to move it, or tap × to close it |
 | Zoom / pan | Pinch the video to zoom between 1× and 3×, and move two fingers to pan; double-tap to reset zoom |
 | Pan with the pointer | Edge panning also works when sliding in relative mode or dragging a virtual mouse button. Push toward the top of the virtual keyboard to reveal content behind it. Lifting retains the view. Zoom back to 1× or switch displays to recenter. |
-| Minimize virtual mouse | Tap “收起鼠标” in the floating menu to hide it. Tap “虚拟鼠标” to restore it at the same position. |
+| Minimize virtual mouse | Tap “收起鼠标” in the floating menu to hide the buttons. Tap “虚拟鼠标” to show them again. |
 
 The touch layout uses the browser's pointer and hover capabilities, not screen size alone. The virtual keyboard sends key codes and does not provide a local input-method text submission interface.
 

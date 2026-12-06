@@ -1,5 +1,5 @@
 // Update this and the asset cache keys with: node scripts/set-version.js <version>
-const WEB_CLIENT_VERSION = "2026.11.18.1";
+const WEB_CLIENT_VERSION = "2026.12.06.1";
 
 const elements = {
   clientVersion: document.getElementById("client-version"),
@@ -371,8 +371,6 @@ class BrowserVideoSettings {
     this.channel = channel;
     window.CrossDeskVideoSettings = this.state;
     this.notify();
-    channel.binaryType = "arraybuffer";
-    channel.addEventListener("message", (event) => void this.receive(event.data, channel));
     channel.addEventListener("open", () => this.requestInitialSettings());
     channel.addEventListener("close", () => {
       if (this.channel === channel) this.close();
@@ -430,55 +428,46 @@ class BrowserVideoSettings {
     this.notify();
   }
 
-  async receive(data, channel) {
-    if (!this.current(channel)) return;
-    try {
-      if (data instanceof ArrayBuffer) data = new TextDecoder().decode(data);
-      else if (typeof data !== "string" && typeof data?.text === "function") data = await data.text();
-      if (!this.current(channel) || typeof data !== "string" || data.length > 65536) return;
-      const message = JSON.parse(data);
-      if (message?.type === 3) {
-        this.state.supported = message.host_info?.supports_video_settings === true;
-        const frameRates = this.state.supported && message.host_info?.supports_high_frame_rate === true
-          ? HIGH_REFRESH_FRAME_RATES : STANDARD_FRAME_RATES;
-        if (this.state.frameRates !== frameRates && frameRates === STANDARD_FRAME_RATES) {
-          this.clearTimer();
-          this.requests.clear();
-          this.attempted = false;
-          this.state.requested = null;
-          if (this.state.applied?.frame_rate > 60) this.state.applied = null;
-          this.state.selection = { ...this.state.selection, frame_rate: Math.min(this.state.selection.frame_rate, 60) };
-        }
-        this.state.frameRates = frameRates;
-        if (!this.state.supported) {
-          this.clearTimer();
-          this.requests.clear();
-          this.attempted = false;
-          this.rollback("unsupported");
-        } else {
-          this.requestInitialSettings();
-          this.notify();
-        }
-      } else if (message?.type === 12 && this.state.supported) {
-        const settings = message.video_settings;
-        const requested = this.requests.get(settings?.request_id);
-        if (!requested || typeof settings.accepted !== "boolean" ||
-            !Object.entries(requested).every(([key, value]) => settings[key] === value)) return;
-        this.requests.delete(settings.request_id);
-        // Signed subtraction matches the native UInt32 sequence wrap rules.
-        if (settings.accepted && (!this.state.applied ||
-            ((settings.request_id - this.state.applied.request_id) | 0) >= 0)) {
-          this.state.applied = { ...settings };
-        }
-        if (settings.request_id === this.requestId) {
-          this.clearTimer();
-          this.rollback(settings.accepted ? "applied" : "rejected");
-        } else if (this.state.status !== "pending") {
-          this.rollback(this.state.status);
-        }
+  receive(message) {
+    if (message?.type === 3) {
+      this.state.supported = message.host_info?.supports_video_settings === true;
+      const frameRates = this.state.supported && message.host_info?.supports_high_frame_rate === true
+        ? HIGH_REFRESH_FRAME_RATES : STANDARD_FRAME_RATES;
+      if (this.state.frameRates !== frameRates && frameRates === STANDARD_FRAME_RATES) {
+        this.clearTimer();
+        this.requests.clear();
+        this.attempted = false;
+        this.state.requested = null;
+        if (this.state.applied?.frame_rate > 60) this.state.applied = null;
+        this.state.selection = { ...this.state.selection, frame_rate: Math.min(this.state.selection.frame_rate, 60) };
       }
-    } catch (err) {
-      // Unrelated or malformed control data cannot change negotiated settings.
+      this.state.frameRates = frameRates;
+      if (!this.state.supported) {
+        this.clearTimer();
+        this.requests.clear();
+        this.attempted = false;
+        this.rollback("unsupported");
+      } else {
+        this.requestInitialSettings();
+        this.notify();
+      }
+    } else if (message?.type === 12 && this.state.supported) {
+      const settings = message.video_settings;
+      const requested = this.requests.get(settings?.request_id);
+      if (!requested || typeof settings.accepted !== "boolean" ||
+          !Object.entries(requested).every(([key, value]) => settings[key] === value)) return;
+      this.requests.delete(settings.request_id);
+      // Signed subtraction matches the native UInt32 sequence wrap rules.
+      if (settings.accepted && (!this.state.applied ||
+          ((settings.request_id - this.state.applied.request_id) | 0) >= 0)) {
+        this.state.applied = { ...settings };
+      }
+      if (settings.request_id === this.requestId) {
+        this.clearTimer();
+        this.rollback(settings.accepted ? "applied" : "rejected");
+      } else if (this.state.status !== "pending") {
+        this.rollback(this.state.status);
+      }
     }
   }
 
@@ -1555,6 +1544,18 @@ function bindDataChannel(channel, peer) {
     peer.crossdeskVideoSettings.close();
     peer.crossdeskVideoSettings = new BrowserVideoSettings(peer);
   }
+  channel.binaryType = "arraybuffer";
+  channel.addEventListener("message", async ({ data }) => {
+    if (peer !== pc || channel !== control.dataChannel) return;
+    try {
+      if (data instanceof ArrayBuffer) data = new TextDecoder().decode(data);
+      else if (typeof data?.text === "function") data = await data.text();
+      if (peer !== pc || channel !== control.dataChannel || typeof data !== "string" || data.length > 65536) return;
+      const message = JSON.parse(data);
+      if (message?.type === 8) control.receiveCursorState(message.cursor_state);
+      else peer.crossdeskVideoSettings.receive(message);
+    } catch (_) { /* Ignore unrelated or malformed control messages. */ }
+  });
   peer.crossdeskVideoSettings.bind(channel);
   peer.crossdeskFiles?.browser?.bind(channel);
   let advertised = false;
