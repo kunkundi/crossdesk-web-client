@@ -565,6 +565,14 @@ video {
   font-weight: 500;
 }
 
+#retry-video {
+  pointer-events: auto;
+}
+
+#retry-video[hidden] {
+  display: none;
+}
+
 .connecting-spinner {
   width: 40px;
   height: 40px;

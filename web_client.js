@@ -21,6 +21,7 @@ const elements = {
   connectedOverlay: document.getElementById("connected-overlay"),
   connectingOverlay: document.getElementById("connecting-overlay"),
   connectingMessageText: document.getElementById("connecting-message-text"),
+  retryVideo: document.getElementById("retry-video"),
   connectionStatusLed: document.getElementById("connection-status-led"),
   connectionStatusIndicator: document.getElementById("connection-status-indicator"),
   connectedStatusLed: document.getElementById("connected-status-led"),
@@ -106,6 +107,7 @@ function verifySignaling() {
 window.addEventListener?.("online", verifySignaling);
 window.addEventListener?.("pageshow", verifySignaling);
 document.addEventListener?.("visibilitychange", () => {
+  pc?.crossdeskQos?.updateFrameWait();
   if (document.visibilityState === "visible") verifySignaling();
 });
 if (typeof navigator !== "undefined") navigator.connection?.addEventListener?.("change", verifySignaling);
@@ -492,6 +494,60 @@ class BrowserQosSession {
     this.previous = new Map();
     this.sequence = 0;
     this.sender = null;
+    this.frameDeadline = null;
+    this.frameTimedOut = false;
+    this.setAwaitingStream("Display1", 0);
+  }
+
+  setAwaitingStream(stream, displayIndex = null) {
+    if (this.awaitingStream === stream && this.awaitingDisplay === displayIndex) return;
+    // Learning the first track's actual ID must not extend the ICE deadline.
+    if (this.awaitingDisplay !== displayIndex) {
+      this.clearFrameDeadline();
+      this.frameTimedOut = false;
+    }
+    this.awaitingDisplay = displayIndex;
+    this.awaitingStream = stream;
+    this.refreshDelay = 1000;
+    this.nextRefresh = null;
+    this.updateFrameWait();
+  }
+
+  clearFrameDeadline() {
+    clearTimeout(this.frameDeadline);
+    this.frameDeadline = null;
+  }
+
+  updateFrameWait() {
+    if (this.closed || this.peer !== pc) return;
+    const connected = ["connected", "completed"].includes(this.peer.iceConnectionState);
+    if (!connected || !this.awaitingStream || document.hidden) {
+      this.clearFrameDeadline();
+    } else if (this.frameDeadline === null && !this.frameTimedOut) {
+      this.frameDeadline = setTimeout(() => {
+        this.frameDeadline = null;
+        this.frameTimedOut = true;
+        this.updateFrameWait();
+      }, FIRST_FRAME_TIMEOUT_MS);
+    }
+    if (elements.retryVideo) elements.retryVideo.hidden = !(connected && this.awaitingStream && this.frameTimedOut);
+    if (!connected) return;
+    if (elements.connectingOverlay) elements.connectingOverlay.style.display = this.awaitingStream ? "flex" : "none";
+    if (this.awaitingStream && elements.connectingMessageText) {
+      elements.connectingMessageText.textContent = this.frameTimedOut ? "仍未收到远端画面，可以重新连接" : "等待远端画面...";
+    }
+  }
+
+  firstFrameRefresh() {
+    if (!this.awaitingStream || document.hidden || this.channel?.readyState !== "open" ||
+        this.channel.bufferedAmount > 4096 ||
+        !["connected", "completed"].includes(this.peer.iceConnectionState)) return null;
+    const now = signalingClock();
+    if (this.nextRefresh === null) this.nextRefresh = now + this.refreshDelay;
+    if (now < this.nextRefresh) return null;
+    this.refreshDelay = Math.min(8000, this.refreshDelay * 2);
+    this.nextRefresh = now + this.refreshDelay;
+    return this.awaitingStream;
   }
 
   start() {
@@ -581,7 +637,8 @@ class BrowserQosSession {
       this.previous = next;
       if (Number.isFinite(pair?.currentRoundTripTime)) rttMs = Math.round(pair.currentRoundTripTime * 1000);
       const channel = this.channel;
-      if (!sampled) return;
+      const refreshStream = this.firstFrameRefresh();
+      if (!sampled && !refreshStream) return;
       const remote = pair ? stats.get(pair.remoteCandidateId) : null;
       const local = pair ? stats.get(pair.localCandidateId) : null;
       const route = selectedRoute(local, remote);
@@ -591,13 +648,15 @@ class BrowserQosSession {
       const report = { type: "web_qos", version: 1, sequence: ++this.sequence,
         packets, lost, rtt_ms: rttMs, jitter_ms: jitterMs,
         received_bps: Math.round(receivedBps),
-        decode_ms: decodeMs, fps, frozen, width, height,
+        // Older hosts interpret frozen as a request to refresh every display.
+        decode_ms: decodeMs, fps, frozen: this.awaitingStream ? Boolean(refreshStream) : frozen, width, height,
+        ...(refreshStream ? { refresh_stream: refreshStream } : {}),
         route, relay_protocol: relayProtocol || "unknown" };
       // Local network diagnostics also work with hosts without the QoS extension.
       if (channel?.readyState === "open" && channel.bufferedAmount <= 4096) {
         try { channel.send(JSON.stringify(report)); } catch (err) {}
       }
-      const diagnostics = { ...report,
+      const diagnostics = { ...report, frozen,
         protocol: relayProtocol || local?.protocol,
         local_candidate_type: local?.candidateType, remote_candidate_type: remote?.candidateType,
         sender: this.sender, video_settings: this.peer.crossdeskVideoSettings?.state };
@@ -622,6 +681,8 @@ class BrowserQosSession {
 
   close() {
     this.closed = true;
+    this.clearFrameDeadline();
+    if (elements.retryVideo) elements.retryVideo.hidden = true;
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.channel = null;
@@ -651,6 +712,7 @@ const RECONNECT_MAX_DELAY_MS = Math.max(
 const RECONNECT_MAX_ATTEMPTS = Number.isFinite(Number(CONFIG.reconnectMaxAttempts))
   ? Math.max(1, Number(CONFIG.reconnectMaxAttempts))
   : 8;
+const FIRST_FRAME_TIMEOUT_MS = 20000;
 const CONNECTION_TIMEOUT_MS = Math.max(
   1000,
   Number(CONFIG.connectionTimeoutMs) || 20000
@@ -1339,6 +1401,7 @@ function createPeerConnection() {
     void qos.sample();
     // Update status LED: connected when ICE state is "connected"
     const isConnected = state === "connected" || state === "completed";
+    qos.updateFrameWait();
     updateStatusLed(elements.connectionStatusLed, isConnected, true);
     updateStatusLed(elements.connectedStatusLed, isConnected, false);
     
@@ -1359,14 +1422,6 @@ function createPeerConnection() {
         clearConnectionTimeout();
         clearIceDisconnectedTimeout();
         reportSession();
-      }
-      // Hide overlay when connected or checking
-      if (elements.connectingOverlay) {
-        // Only hide if we're not in the initial connecting phase
-        // (initial connecting is handled by hideConnectingOverlayOnFirstFrame)
-        if (state === "connected" || state === "completed") {
-          elements.connectingOverlay.style.display = "none";
-        }
       }
     }
   });
@@ -1402,7 +1457,7 @@ function createPeerConnection() {
     );
   };
 
-  peer.ontrack = ({ track, streams, receiver }) => {
+  peer.ontrack = ({ track, receiver }) => {
     if (peer !== pc) return;
     if (track.kind === "video" && receiver && "jitterBufferTarget" in receiver) {
       try { receiver.jitterBufferTarget = 20; } catch (err) {}
@@ -1440,8 +1495,7 @@ function createPeerConnection() {
     
     if (!elements.video.srcObject) {
       // First track: create new stream
-      const stream = streams && streams[0] ? streams[0] : new MediaStream([track]);
-      elements.video.srcObject = stream;
+      elements.video.srcObject = new MediaStream([track]);
       elements.video.muted = true;
       elements.video.setAttribute("playsinline", "true");
       elements.video.setAttribute("webkit-playsinline", "true");
@@ -1450,10 +1504,7 @@ function createPeerConnection() {
       elements.video.autoplay = true;
       
       // Wait for first frame to be decoded before hiding connecting overlay
-      hideConnectingOverlayOnFirstFrame();
-    } else {
-      // Additional track: add to existing stream
-      elements.video.srcObject.addTrack(track);
+      waitForDisplayFrame(peer, track, currentIndex);
     }
 
     if (!elements.displaySelect) return;
@@ -1751,60 +1802,45 @@ function disconnect() {
   updateConnectAvailability();
 }
 
-function hideConnectingOverlayOnFirstFrame() {
-  if (!elements.video || !elements.connectingOverlay) return;
-  
+function waitForDisplayFrame(peer, track, index) {
+  const video = elements.video;
+  if (!peer || peer !== pc || !video) return;
+  peer.cancelFrameWait?.();
   const session = connectionSession;
-  const firstFrame = () => {
-    if (!session || session !== connectionSession || !isConnectionSessionActive || session.firstFrame) return;
+  const stream = track.id || `Display${index + 1}`;
+  peer.crossdeskQos.setAwaitingStream(stream, index);
+  let callbackId = null;
+  const cancel = () => {
+    if (callbackId !== null) video.cancelVideoFrameCallback?.(callbackId);
+    video.removeEventListener("loadeddata", ready);
+    video.removeEventListener("canplay", ready);
+    peer.cancelFrameWait = null;
+  };
+  const ready = () => {
+    if (peer !== pc || peer.cancelFrameWait !== cancel || !session ||
+        session !== connectionSession || !isConnectionSessionActive) return;
+    cancel();
+    peer.crossdeskQos.setAwaitingStream(null);
+    window.CrossDeskSessionControls?.setVideoReady();
+    if (session.firstFrame) return;
     session.firstFrame = true;
     if (joinDeliveryEnabled) sendSignaling({ type: "join_first_frame",
       transmission_id: session.transmissionId, request_id: String(session.id),
       elapsed_ms: Math.max(0, Math.round(signalingClock() - session.submittedAt)) },
       { label: "join_first_frame", suppressWarning: true });
   };
-  // Use requestVideoFrameCallback if available (most accurate)
-  if (elements.video.requestVideoFrameCallback) {
-    let frameCallbackId = null;
-    const callback = () => {
-      firstFrame();
-      if (elements.connectingOverlay) {
-        elements.connectingOverlay.style.display = "none";
-      }
-      window.CrossDeskSessionControls?.setVideoReady();
-      if (frameCallbackId !== null) {
-        elements.video.cancelVideoFrameCallback(frameCallbackId);
-      }
-    };
-    frameCallbackId = elements.video.requestVideoFrameCallback(callback);
-    return;
-  }
-  
-  // Fallback: use loadeddata event (first frame decoded)
-  const onFirstFrame = () => {
-    firstFrame();
-    window.CrossDeskSessionControls?.setVideoReady();
-    if (elements.connectingOverlay) {
-      elements.connectingOverlay.style.display = "none";
-    }
-    elements.video.removeEventListener("loadeddata", onFirstFrame);
-    elements.video.removeEventListener("canplay", onFirstFrame);
-  };
-  
-  // Try loadeddata first (more accurate - first frame decoded)
-  if (elements.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-    // Already has data, hide immediately
-    onFirstFrame();
-  } else {
-    elements.video.addEventListener("loadeddata", onFirstFrame, { once: true });
-    // Fallback to canplay if loadeddata doesn't fire
-    elements.video.addEventListener("canplay", onFirstFrame, { once: true });
+  peer.cancelFrameWait = cancel;
+  if (video.requestVideoFrameCallback) callbackId = video.requestVideoFrameCallback(ready);
+  else {
+    video.addEventListener("loadeddata", ready);
+    video.addEventListener("canplay", ready);
   }
 }
 
 function teardownPeerConnection() {
   if (!pc) return;
 
+  pc.cancelFrameWait?.();
   pc.crossdeskIceDiagnostics?.event("closed");
   setAudioToggleVisible(false);
   pc.crossdeskQos?.close();
@@ -1892,6 +1928,7 @@ function setDisplayId() {
     elements.video.setAttribute("x5-video-player-type", "h5");
     elements.video.setAttribute("x5-video-player-fullscreen", "true");
     elements.video.autoplay = true;
+    waitForDisplayFrame(pc, selectedTrack, parsed);
   }
   
   control.sendDisplayId(parsed);
@@ -1939,6 +1976,12 @@ if (elements.transmissionIdInput && elements.transmissionPwdInput) {
 if (elements.disconnectBtn) {
   elements.disconnectBtn.addEventListener("click", disconnect);
 }
+
+elements.retryVideo?.addEventListener("click", () => {
+  if (!pc?.crossdeskQos?.frameTimedOut || !isConnectionSessionActive) return;
+  disconnect();
+  connect();
+});
 
 if (elements.disconnectConnected) {
   elements.disconnectConnected.addEventListener("click", () =>
