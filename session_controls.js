@@ -37,7 +37,7 @@
       this.orbPosition = null;
       this.keyboardPosition = null;
       this.mouseVisible = readMousePreference("virtualMouseVisible", true);
-      control.virtualMouse.followsPointer = readMousePreference("mouseBarFollowsPointer", false);
+      control.virtualMouse.fixedPointer = readMousePreference("fixedMousePointer", false);
       this.drag = null;
       this.suppressClick = false;
       this.fileRows = new Map();
@@ -93,6 +93,11 @@
           y: b.bottom - keyboard.offsetHeight };
         this.keyboardPosition = this.place(keyboard, kp.x, kp.y, b);
       }
+      const videoLandscape = control.elements.videoContainer.clientWidth > control.elements.videoContainer.clientHeight;
+      if (videoLandscape && this.wasLandscape === false && control.virtualMouse.fixedPointer && control.state.currentScale === 1) {
+        control.resetZoom();
+      }
+      this.wasLandscape = videoLandscape;
       control.constrainViewport();
       control.ensureVideoRect();
       control.virtualMouse.layout(mouse.style.display === "none" ? null : b);
@@ -104,6 +109,7 @@
       this.videoReady = false;
       this.orbPosition = null;
       this.keyboardPosition = null;
+      this.wasLandscape = undefined;
       control.virtualMouse.manualPosition = null;
       control.hideVirtualKeyboard();
       this.close();
@@ -189,14 +195,20 @@
     updateMouse() {
       const visible = !control.viewOnly && this.active && this.connected && this.videoReady && this.mouseVisible;
       byId("session-view-only").setAttribute("aria-pressed", String(control.viewOnly));
-      for (const id of ["session-keyboard", "session-mouse-mode", "session-mouse", "session-mouse-follow", "session-files", "session-clipboard"])
+      for (const id of ["session-keyboard", "session-mouse", "session-fixed-pointer", "session-files", "session-clipboard"])
         byId(id).hidden = control.viewOnly;
       if (!visible && this.drag?.target === mouse) this.endDrag(null, true);
+      grip.hidden = control.virtualMouse.fixedPointer;
+      mouse.classList.toggle("fixed-pointer", control.virtualMouse.fixedPointer);
+      byId("session-mouse-mode").hidden = control.viewOnly || (visible && control.virtualMouse.fixedPointer);
+      if (visible && control.virtualMouse.fixedPointer && document.pointerLockElement === control.elements.video) {
+        document.exitPointerLock?.();
+      }
       mouse.style.display = visible ? "flex" : "none";
       if (!this.active) control.virtualMouse.layout(null);
       byId("session-mouse-label").textContent = this.mouseVisible ? "收起鼠标" : "虚拟鼠标";
       byId("session-mouse").setAttribute("aria-pressed", String(this.mouseVisible));
-      byId("session-mouse-follow").setAttribute("aria-pressed", String(control.virtualMouse.followsPointer));
+      byId("session-fixed-pointer").setAttribute("aria-pressed", String(control.virtualMouse.fixedPointer));
       byId("session-mouse-mode-label").textContent = control.state.mobileControlMode === "relative" ? "相对鼠标" : "绝对鼠标";
       this.layout();
     }
@@ -387,6 +399,7 @@
     }
 
     beginDrag(event, target) {
+      if (target === mouse && control.virtualMouse.fixedPointer) return;
       if (event.target.closest("#keyboard-close") || (event.button !== undefined && event.button !== 0) || this.drag) return;
       const touch = event.touches?.[0];
       if (event.touches && event.touches.length !== 1) return;
@@ -536,10 +549,10 @@
         saveMousePreference("virtualMouseVisible", this.mouseVisible);
         this.close();
       });
-      byId("session-mouse-follow").addEventListener("click", () => {
+      byId("session-fixed-pointer").addEventListener("click", () => {
         control.cancelLocalInput();
-        control.virtualMouse.followsPointer = !control.virtualMouse.followsPointer;
-        saveMousePreference("mouseBarFollowsPointer", control.virtualMouse.followsPointer);
+        control.virtualMouse.fixedPointer = !control.virtualMouse.fixedPointer;
+        saveMousePreference("fixedMousePointer", control.virtualMouse.fixedPointer);
         this.updateMouse();
       });
       byId("session-mouse-mode").addEventListener("click", () => {

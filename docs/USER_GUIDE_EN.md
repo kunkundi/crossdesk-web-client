@@ -30,7 +30,7 @@ For self-hosting, both clients must use the same signaling service. Forking or d
 
 ### Phone and tablet browsers
 
-The virtual mouse buttons start in the lower-right corner. Drag the top grip to place the panel where you want it. When “按键跟随指针” is on, dragging the grip moves the remote pointer and the panel together. The browser remembers both the follow setting and whether the buttons are visible.
+The virtual mouse starts in the lower-right corner. Drag its top grip to reposition it. Turn on **固定指针 (Pin pointer)** in the floating menu to hide the grip and fix the arrow just above the panel near its left edge. Drag the desktop with one finger or the left mouse button to bring a target under the arrow, then tap, use the virtual buttons, or scroll the wheel. Use two fingers to pan and zoom. Hiding or showing the panel preserves the current pan and zoom. Turn off **Pin pointer** to drag the panel again. The browser remembers the pin and visibility settings separately.
 
 | Action | How to use it |
 | --- | --- |
@@ -40,7 +40,7 @@ The virtual mouse buttons start in the lower-right corner. Drag the top grip to 
 | Drag | Press and slide from the left mouse button; release to finish dragging |
 | Scroll | Slide the center wheel up or down, continuing beyond the button if needed. Lift to stop. |
 | Type keys | Tap “键盘” in the menu; drag the keyboard header to move it, or tap × to close it |
-| Zoom / pan | Pinch on the picture or its black borders to zoom between 1× and 3×. Drag with two fingers to pan while zoomed in. Double-tap the picture to reset zoom. |
+| Zoom / pan | Pinch on the picture or its black borders to zoom between 1× and 3×. Drag with two fingers to pan while zoomed in. Double-tap the picture in normal mouse mode to reset zoom. |
 | Pan with the pointer | Edge panning also works when sliding in relative mode or dragging a virtual mouse button. Push toward the top of the virtual keyboard to reveal content behind it. Lifting retains the view. Zoom back to 1× or switch displays to recenter. |
 | Minimize virtual mouse | Tap “收起鼠标” in the floating menu to hide the buttons. Tap “虚拟鼠标” to show them again. |
 
