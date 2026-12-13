@@ -59,7 +59,7 @@ Successful selections are stored in this browser by signaling server, device ID 
 ### Video settings and network status
 
 - In **画面设置 (Video settings)**, choose low, medium, or high quality, set a frame rate limit, and select “帧率优先” (frame rate), “画质优先” (detail), or “平衡” (balance). The Web client requests 30 FPS by default. Hosts with video settings offer 30 and 60 FPS. Hosts with high frame rate support also offer 120 and 144 FPS. Wait for the host to acknowledge the change, and retry if the menu reports failure.
-- **网络状态 (Network status):** view resolution, frame rate, received video bitrate, packet loss, RTT, video buffering, decode time, and the direct / relay route. Relayed routes also show their transport. Values depend on the browser statistics and available media; an unavailable metric is not necessarily zero.
+- **网络状态 (Network status):** view resolution, frame rate, received video bitrate, packet loss, RTT, video buffering, decode time, and the direct / relay route. The browser cannot determine the transport used by the desktop host to reach TURN. Values depend on the browser statistics and available media; an unavailable metric is not necessarily zero.
 - **显示器 (Displays):** lists tracks supplied by the host; the page cannot expose a display the host is not sending.
 
 These controls use [session_controls.js](../session_controls.js), which loads after `web_client.js`. Keep it in manual deployments.
@@ -100,7 +100,7 @@ Each value is limited to 128 KiB of UTF-8 plain text, including Unicode and newl
 | Cannot connect to server / repeated retries | Verify the signaling scheme, host, port, certificate, server status, and proxy WebSocket support; then click “重连服务器” (Reconnect to server) |
 | “没有该设备” (No such device) | Both clients must use the same signaling service, and the host must be online under the entered ID |
 | “密码错误” (Incorrect password) | Use the host's current 6-character password; check whether it has been refreshed |
-| Connection timeout / no video | Check host screen capture permissions and SRTP, then STUN / TURN, dynamic credentials, and relay ports |
+| Connection timeout / no video | Check host screen capture permissions and SRTP, then check TURN on the desktop host and UDP access to relay ports from the browser |
 | Video works but input or display switching fails | Check that the control data channel is open and the host has remote input permissions |
 | Tapping the video does not click on mobile | Briefly tap and release one / two fingers for left / right click; sliding, holding, and pinching do not click. Virtual mouse buttons also work |
 | No sound | Check that the host provides an active audio track, then the audio button, site playback permissions, and local volume |

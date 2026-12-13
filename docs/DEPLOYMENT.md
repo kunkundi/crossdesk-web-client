@@ -102,18 +102,14 @@ manifest.json
 - 可先在同一浏览器访问 `https://你的信令主机:9099/stats`，确认没有证书错误并能返回 JSON，再连接远程设备。该接口只能验证 HTTPS 可达，仍需实际连接验证 WebSocket 和媒体链路。
 - 按服务端配置开放 WSS TCP 端口、STUN / TURN TCP 与 UDP 端口，以及 Coturn 的 UDP 中继端口范围。仅能打开网页并不说明远控网络已打通。
 
-### 3. 动态 TURN 凭据
+### 3. Web 单侧中继
 
-新版服务端在 Offer 的 `ice` 字段中下发版本 1 的完整会话配置。网页校验其有效期后使用其中全部 STUN / TURN 节点，**以该列表替代本地 `iceServers` 和旧 TURN 凭据**；空列表表示仅尝试本地候选，格式错误或即将过期的列表会提示重试。备用 STUN 节点应配置在服务端，使 Web 与桌面端使用同一套节点。
+先升级信令服务，再更新网页。浏览器固定以 `web` 身份注册，旧配置中的 `clientTag` 不再生效。服务端只向被控桌面端签发本次会话的 TURN 凭据。浏览器优先直连，也能连接被控端提供的中继候选地址。
 
-以下配置用于没有下发 `ice` 字段的旧服务端：
-
-`iceServers` 通常只配置 STUN。信令服务在登录和会话协商消息中下发临时 TURN 凭据，浏览器通过 [turn_credentials.js](../turn_credentials.js) 校验后保存在内存，并在创建 WebRTC 连接时加入 UDP / TCP TURN 地址。
-
-- 凭据包含 `host`、`port`、`username`、`password` 和 `expires_at`（Unix 秒）。过期凭据不会继续用于新连接。
-- 更新内存中的凭据和连接配置不会直接中断已建立的连接；后续中继使用仍受凭据有效期及服务端状态影响。
-- `COTURN_AUTH_SECRET` 仅配置在信令服务与 Coturn，**不要写入网页或提交到前端仓库**。
-- 没有可用 TURN 凭据时，客户端仍会尝试直连和配置的 STUN，但需要中继的网络可能失败。请使用支持动态凭据的服务端，并检查公网 TURN 地址、密钥配置和时间是否正确。
+- Offer 的 `ice` 字段提供本次会话的 STUN 列表。列表为空时浏览器只收集本机候选，仍可接收远端中继候选。配置错误或即将过期时请重试。
+- 旧服务端未提供 `ice` 时，浏览器只采用本地 `iceServers` 中的 `stun:` 地址。网页会忽略旧版 TURN 凭据，但只有升级服务端才能阻止凭据下发。不要在网页中配置 TURN 密钥。
+- 浏览器所在网络必须允许 UDP 访问 Coturn 中继端口范围。若浏览器只能通过 TURN/TCP 或 TURN/TLS 联网，请改用支持该传输方式的原生控制端。
+- 验证单侧中继时，在被控端开启强制中继并重新连接。在 [ICE 诊断](USER_GUIDE.md#troubleshooting) 中确认选中的远端候选为 `relay`，本地候选为 `host`、`srflx` 或 `prflx`。
 
 <details>
 <summary>连接与交互参数默认值</summary>
@@ -131,7 +127,6 @@ manifest.json
 | `iceDisconnectedTimeoutMs` | `5000` | ICE 短暂断开后的恢复等待时间 |
 | `interactionGuardEnabled` | `true` | 是否拦截指定区域的浏览器默认交互 |
 | `interactionGuardScope` | `"video"` | 拦截区域：`video` / `global` / `none`；输入框保留编辑能力 |
-| `clientTag` | `"web"` | 浏览器登录标识，不是要连接的远程设备 ID |
 
 所有 `Ms` 参数单位均为毫秒。交互拦截用于避免视频区域内的选择、拖动、复制等浏览器默认行为。剪贴板同步通过独立可靠通道实现；浏览器权限与使用方式见[用户指南](USER_GUIDE.md#剪贴板)。
 
@@ -150,7 +145,7 @@ manifest.json
 | [session_controls.js](../session_controls.js) | 悬浮菜单、画面设置、网络状态、显示器选择与断开确认 |
 | [display_resolutions.js](../display_resolutions.js) | 显示器分辨率校验、请求确认、超时和按服务器及设备隔离的本地记忆 |
 | [control.js](../control.js) | 控制协议、物理 / 虚拟键鼠、鼠标锁定与触控缩放 |
-| [turn_credentials.js](../turn_credentials.js) | 动态 TURN 凭据校验与 ICE 配置生成 |
+| [turn_credentials.js](../turn_credentials.js) | 会话 STUN 配置校验与旧版 TURN 解析工具 |
 | [tests/turn_credentials_test.js](../tests/turn_credentials_test.js) | TURN 凭据解析测试 |
 | [tests/control_touch_test.js](../tests/control_touch_test.js) | 触控点击、移动与缩放的事件回归测试 |
 | [tests/web_client_signaling_test.js](../tests/web_client_signaling_test.js) | Answer 及时发送、候选补发与连接取消的信令回归测试 |

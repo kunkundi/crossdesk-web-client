@@ -1,5 +1,5 @@
 // Update this and the asset cache keys with: node scripts/set-version.js <version>
-const WEB_CLIENT_VERSION = "2026.12.13.1";
+const WEB_CLIENT_VERSION = "2026.12.14.1";
 
 const elements = {
   clientVersion: document.getElementById("client-version"),
@@ -49,14 +49,12 @@ const DEFAULT_CONFIG = {
   iceDisconnectedTimeoutMs: 5000,
   interactionGuardEnabled: true,
   interactionGuardScope: "video", // "video" | "global" | "none"
-  clientTag: "web",
 };
 const CONFIG = Object.assign({}, DEFAULT_CONFIG, window.CROSSDESK_CONFIG || {});
 
 const control = window.CrossDeskControl;
-const turnCredentials = window.CrossDeskTurnCredentials;
+const iceConfig = window.CrossDeskTurnCredentials;
 let pc = null;
-let dynamicTurnCredentials = null;
 let clientId = "000000";
 let isLoggedIn = false;
 let websocket = null;
@@ -65,7 +63,6 @@ let reconnectTimer = null;
 let reconnectAttempt = 0;
 let loginRejected = false;
 let retryAfterMs = 0;
-let loginIdentity = null;
 let sessionTicket = null;
 
 function reportSession() {
@@ -657,7 +654,7 @@ class BrowserQosSession {
         try { channel.send(JSON.stringify(report)); } catch (err) {}
       }
       const diagnostics = { ...report, frozen,
-        protocol: relayProtocol || local?.protocol,
+        protocol: route === "relay" ? relayProtocol : local?.protocol,
         local_candidate_type: local?.candidateType, remote_candidate_type: remote?.candidateType,
         sender: this.sender, video_settings: this.peer.crossdeskVideoSettings?.state };
       window.CrossDeskStats = diagnostics;
@@ -824,49 +821,15 @@ function isPlainObject(value) {
 }
 
 function getIceServers() {
-  // A negotiated list is authoritative, including an intentionally empty list.
-  // Its freshness is checked before creating the peer, not during an active call.
+  // Only the host gathers relay candidates. Even an empty session list
+  // overrides the local fallback for older signaling servers.
   if (connectionSession?.iceConfig) return connectionSession.iceConfig.iceServers;
-  const configuredServers = Array.isArray(CONFIG.iceServers)
-    ? CONFIG.iceServers.slice()
-    : [];
-
-  if (!dynamicTurnCredentials) return configuredServers;
-  if (dynamicTurnCredentials.expiresAt <= Math.floor(Date.now() / 1000)) {
-    dynamicTurnCredentials = null;
-    return configuredServers;
-  }
-
-  configuredServers.push(dynamicTurnCredentials.iceServer);
-  return configuredServers;
-}
-
-function applyDynamicTurnCredentials(message) {
-  if (!Object.prototype.hasOwnProperty.call(message, "turn")) return false;
-  if (!turnCredentials?.parseTurnCredentials) {
-    console.error("[CrossDesk] TURN credential helper is unavailable");
-    return false;
-  }
-
-  const parsed = turnCredentials.parseTurnCredentials(message.turn);
-  if (!parsed) {
-    console.warn("[CrossDesk] Ignore malformed or expired dynamic TURN credentials");
-    return false;
-  }
-
-  dynamicTurnCredentials = parsed;
-
-  // setConfiguration only affects subsequent candidate gathering/ICE restarts;
-  // it does not interrupt an already established relay allocation.
-  if (pc && pc.signalingState !== "closed") {
-    try {
-      pc.setConfiguration({ iceServers: getIceServers() });
-    } catch (err) {
-      console.warn("[CrossDesk] Failed to update active peer TURN configuration", err);
-    }
-  }
-
-  return true;
+  if (!Array.isArray(CONFIG.iceServers)) return [];
+  return CONFIG.iceServers.flatMap((entry) => {
+    const urls = (Array.isArray(entry?.urls) ? entry.urls : [entry?.urls])
+      .filter((url) => typeof url === "string" && /^stun:/i.test(url));
+    return urls.length ? [{ urls }] : [];
+  });
 }
 
 function parseSignalingMessage(rawData) {
@@ -998,7 +961,6 @@ function connectSignaling(isReconnect = false) {
   isLoggedIn = false;
   joinDeliveryEnabled = false;
   clientId = "000000";
-  dynamicTurnCredentials = null;
   if (connectHintTimer) {
     clearTimeout(connectHintTimer);
     connectHintTimer = null;
@@ -1168,10 +1130,6 @@ function handleSignalingMessage(message) {
   if (["offer", "new_candidate_mid", "user_join_transmission"].includes(message.type) &&
       !isCurrentSessionMessage(message)) return;
 
-  // login, user_join_transmission, and offer may all carry a freshly issued
-  // credential. Applying it here guarantees offer handling sees it first.
-  applyDynamicTurnCredentials(message);
-
   switch (message.type) {
     case "session_ticket":
       if (["transmission_id", "host_id", "guest_id", "token"].every(key =>
@@ -1206,7 +1164,6 @@ function handleSignalingMessage(message) {
           break;
         }
         clientId = nextClientId;
-        if (message.user_id.includes("@")) loginIdentity = message.user_id.trim();
         isLoggedIn = true;
         reconnectAttempt = 0;
         joinDeliveryEnabled = message.join_delivery_version === 1;
@@ -1258,7 +1215,7 @@ function handleSignalingMessage(message) {
       }
       connectionSession.iceConfig = null;
       if (Object.prototype.hasOwnProperty.call(message, "ice")) {
-        const config = turnCredentials?.parseIceConfiguration?.(message.ice);
+        const config = iceConfig?.parseIceConfiguration?.(message.ice);
         if (!config) {
           failConnection("连接配置无效或已过期，请重试");
           break;
@@ -1270,14 +1227,6 @@ function handleSignalingMessage(message) {
       } catch (err) {
         console.error("Failed to create peer connection", err.name);
         failConnection("连接失败，请检查连接配置后重试");
-      }
-      break;
-    case "turn_credentials":
-      if (message.status !== "success") {
-        console.warn(
-          "[CrossDesk] Failed to refresh dynamic TURN credentials:",
-          message.reason || "Unknown error"
-        );
       }
       break;
     case "new_candidate_mid":
@@ -1319,7 +1268,8 @@ function stopHeartbeat() {
 
 function sendLogin() {
   sendSignaling(
-    { type: "login", user_id: loginIdentity || CONFIG.clientTag, session_resume_version: 1, heartbeat_version: 1, heartbeat_profile: "web", join_delivery_version: 1 },
+    { type: "login", user_id: "web", ice_config_version: 1, session_resume_version: 1,
+      heartbeat_version: 1, heartbeat_profile: "web", join_delivery_version: 1 },
     {
       label: "login",
       onFailure: () => {
@@ -1645,7 +1595,7 @@ async function sendAnswer(peer) {
   if (!isConnectionSessionActive || peer !== pc) return;
 
   // Older desktops start gathering after receiving our answer. Send it now;
-  // onicecandidate trickles candidates as they arrive, even if a STUN/TURN
+  // onicecandidate trickles candidates as they arrive, even if a STUN
   // server is slow or unreachable. The overall connection timeout still applies.
   const sent = sendSignaling(
     {

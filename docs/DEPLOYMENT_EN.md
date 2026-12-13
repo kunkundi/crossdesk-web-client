@@ -102,18 +102,14 @@ Configuration uses a shallow merge: omitted fields keep their defaults, while `i
 - First open `https://your-signaling-host:9099/stats` in the same browser and check that JSON loads without certificate errors. This verifies HTTPS reachability only; an actual remote session is still needed to verify WebSocket and media connectivity.
 - Open the configured WSS TCP port, STUN / TURN TCP and UDP ports, and Coturn's UDP relay range. Loading the website alone does not verify the remote-control network path.
 
-### 3. Dynamic TURN credentials
+### 3. TURN on the desktop host only
 
-Newer signaling servers include a complete version-1 session configuration in the Offer's `ice` field. After validating its expiry, the browser uses all supplied STUN / TURN endpoints, **replacing local `iceServers` and legacy TURN credentials**. An empty list permits host candidates only; malformed or nearly expired lists require a retry. Configure backup STUN endpoints on the server so web and desktop clients use the same endpoints.
+Upgrade signaling first, then update the page. The browser always registers as `web` and ignores the old `clientTag` setting. Only the desktop host receives TURN credentials for the session. The browser prefers direct connections and can use the host's relay candidates.
 
-The following applies to older servers that omit the `ice` field:
-
-Normally, configure only STUN in `iceServers`. The signaling service sends temporary TURN credentials during login and session negotiation. The browser validates them with [turn_credentials.js](../turn_credentials.js), keeps them in memory, and adds UDP / TCP TURN URLs when creating a WebRTC connection.
-
-- Fields are `host`, `port`, `username`, `password`, and `expires_at` (Unix seconds). Expired credentials are not used for new connections.
-- Updating in-memory credentials and connection configuration does not directly interrupt an established connection. Subsequent relay use still depends on credential validity and server state.
-- Configure `COTURN_AUTH_SECRET` only on the signaling server and Coturn. **Do not put it in the page or commit it to the frontend repository.**
-- Without usable TURN credentials, the client still tries direct connectivity and configured STUN servers, but networks requiring a relay may fail. Use a server supporting dynamic credentials, and verify its public TURN address, shared secrets, and clock.
+- The offer's `ice` field provides the session STUN list. An empty list limits local gathering to host candidates. Remote relay candidates are still accepted. Retry if the configuration is invalid or close to expiry.
+- When an older server omits `ice`, the browser uses only `stun:` URLs from local `iceServers`. The page ignores legacy TURN credentials, but only a server upgrade stops delivery. Keep TURN secrets out of the page.
+- The browser needs UDP access to Coturn's relay port range. If the browser network requires TURN/TCP or TURN/TLS, use a native controller that supports the required transport.
+- To verify the relay path, enable forced relay on the desktop host and reconnect. In [ICE diagnostics](USER_GUIDE_EN.md#troubleshooting), look for a selected remote `relay` candidate paired with a local `host`, `srflx` or `prflx` candidate.
 
 <details>
 <summary>Connection and interaction defaults</summary>
@@ -131,7 +127,6 @@ Normally, configure only STUN in `iceServers`. The signaling service sends tempo
 | `iceDisconnectedTimeoutMs` | `5000` | Recovery window after a transient ICE disconnection |
 | `interactionGuardEnabled` | `true` | Suppress default browser interactions in the selected scope |
 | `interactionGuardScope` | `"video"` | Scope: `video` / `global` / `none`; input fields remain editable |
-| `clientTag` | `"web"` | Browser login identifier, not the remote device ID |
 
 All `Ms` values are in milliseconds. Interaction guards prevent browser actions such as selection, dragging, and copying in the video area. Clipboard synchronization uses a separate reliable channel; see the [user guide](USER_GUIDE_EN.md#clipboard) for browser permissions and usage.
 
@@ -150,7 +145,7 @@ All `Ms` values are in milliseconds. Interaction guards prevent browser actions 
 | [session_controls.js](../session_controls.js) | Floating menu, video preferences, network metrics, display selection, and disconnect confirmation |
 | [display_resolutions.js](../display_resolutions.js) | Display-mode validation, request acknowledgement, timeouts, and browser persistence scoped by server and device |
 | [control.js](../control.js) | Control protocol, physical / virtual input, pointer lock, and touch zoom |
-| [turn_credentials.js](../turn_credentials.js) | TURN credential validation and ICE configuration generation |
+| [turn_credentials.js](../turn_credentials.js) | Session STUN configuration validation and legacy TURN parser |
 | [tests/turn_credentials_test.js](../tests/turn_credentials_test.js) | TURN credential parser tests |
 | [tests/control_touch_test.js](../tests/control_touch_test.js) | Touch click, movement, and zoom event regression tests |
 | [tests/web_client_signaling_test.js](../tests/web_client_signaling_test.js) | Prompt answer delivery, trickled candidates, and connection cancellation tests |

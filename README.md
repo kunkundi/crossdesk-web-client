@@ -23,7 +23,7 @@
 | 文件传输 | 双栏目录浏览、拖拽与文件夹传输、目录分页和排序、双向传输进度与取消；旧客户端自动使用原文件传输界面与协议 |
 | 剪贴板 | 双向纯文本同步、手动发送与复制，支持中文；需桌面端支持 Web 剪贴板同步 |
 | 连接恢复 | 信令心跳与自动重连，远程连接超时提示及手动重试 |
-| 自托管 | 静态网页部署，自定义 WSS 地址，服务端会话 ICE 配置与临时 TURN 凭据 |
+| 自托管 | 静态网页部署，自定义 WSS 地址，服务端下发 STUN 节点，被控桌面端申请 TURN 中继 |
 
 项目使用原生 HTML、CSS 和 JavaScript，**无需 npm 安装或打包构建**。当前页面为中文；不支持把浏览器作为被控端。
 
@@ -88,7 +88,7 @@ GitHub Pages 选择发布分支及 `/(root)`。使用 GitHub 默认域名时删�
 
 先部署 [CrossDesk Server](https://github.com/kunkundi/crossdesk-server) 与 Coturn，在应用脚本之前设置 `window.CROSSDESK_CONFIG`，让被控桌面端使用同一信令服务，并确保浏览器信任 WSS 证书。
 
-当前服务端下发完整会话 ICE 列表及临时 TURN 凭据，额外 STUN / TURN 节点应配置在服务端；本地 `iceServers` 用于兼容旧服务端。TURN 共享密钥仅保留在服务器。
+Web 会话优先直连。需要中继时，仅被控桌面端申请 TURN，浏览器须能通过 UDP 访问中继地址。请先升级信令服务端再更新网页，避免旧服务端向 Web 端发送 TURN 凭据。
 
 [配置指南](docs/DEPLOYMENT.md#configuration) 提供可复制的覆盖示例、证书检查及全部默认参数。修改 `index.html` 时保留 `session_controls.js` 和脚本版本参数。
 

@@ -23,7 +23,7 @@ Connect to a [CrossDesk](https://github.com/kunkundi/crossdesk) desktop client f
 | File transfer | Dual-pane directories, drag and drop, recursive folders, pagination, sorting, and bidirectional transfer progress; legacy hosts use the original transfer UI and protocol |
 | Clipboard | Bidirectional plain text, manual send/copy, and Unicode; requires desktop support for web clipboard synchronization |
 | Connection recovery | Signaling heartbeats and automatic reconnection, remote-session timeouts, and manual retry |
-| Self-hosting | Static hosting, custom WSS endpoints, server-issued session ICE configuration, and temporary TURN credentials |
+| Self-hosting | Static hosting, custom WSS endpoints, server-provided STUN endpoints, and TURN allocation on the desktop host |
 
 The project uses plain HTML, CSS, and JavaScript: **no npm installation or build step is required**. The current interface is in Chinese. Using the browser as a remote host is not supported.
 
@@ -88,7 +88,7 @@ For GitHub Pages, select the publishing branch and `/(root)`. Remove the officia
 
 Deploy [CrossDesk Server](https://github.com/kunkundi/crossdesk-server) and Coturn first. Set `window.CROSSDESK_CONFIG` before loading the application scripts, configure the same signaling service on the remote desktop, and ensure the browser trusts the WSS certificate.
 
-Current servers issue a complete session ICE list and temporary TURN credentials. Additional STUN / TURN endpoints belong in the server configuration; local `iceServers` is a fallback for older servers. Shared TURN secrets stay on the server.
+Web sessions prefer a direct connection. Only the desktop host allocates a TURN relay. The browser needs UDP access to the relay address. Upgrade the signaling server before updating the page to prevent older servers from sending TURN credentials to Web clients.
 
 The [configuration guide](docs/DEPLOYMENT_EN.md#configuration) provides a copyable override example, certificate checks, and all available defaults. Preserve `session_controls.js` and the versioned script tags when editing `index.html`.
 
