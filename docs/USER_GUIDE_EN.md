@@ -25,6 +25,7 @@ For self-hosting, both clients must use the same signaling service. Forking or d
 
 - Click inside the remote video to use your mouse and physical keyboard. Supported browsers request pointer lock; press **Esc** to release the pointer and return to page controls. Behavior depends on the browser's [Pointer Lock support](https://developer.mozilla.org/en-US/docs/Web/API/Pointer_Lock_API).
 - Use left / middle / right mouse buttons and the scroll wheel. Keyboard input is sent as key events; some shortcuts reserved by the OS or browser may not reach the host.
+- Turn on **翻转滚轮方向 (Reverse scroll direction)** in the floating menu to reverse vertical scrolling with a mouse, trackpad or virtual wheel. Horizontal scrolling stays the same. Your browser remembers the setting for each server and remote device.
 - Click the floating CrossDesk icon to open or close the menu; drag it to reposition it. Click outside the menu or its close button to close it. Esc returns from a subpage to the main menu, or closes the main menu.
 - In relative mouse mode, push the pointer toward an edge of the zoomed view to pan. At a corner, the view pans along both axes. At 1×, keep pushing past the top or bottom of the picture to pan vertically.
 

@@ -103,7 +103,10 @@
       control.virtualMouse.layout(mouse.style.display === "none" ? null : b);
     }
 
-    start() {
+    start(server, remoteId) {
+      const url = new URL(server);
+      this.wheelPreference = "invertWheel:" + JSON.stringify([url.origin, url.pathname, remoteId]);
+      control.invertWheel = readMousePreference(this.wheelPreference, false);
       control.setViewOnly(false);
       this.active = true;
       this.videoReady = false;
@@ -195,7 +198,7 @@
     updateMouse() {
       const visible = !control.viewOnly && this.active && this.connected && this.videoReady && this.mouseVisible;
       byId("session-view-only").setAttribute("aria-pressed", String(control.viewOnly));
-      for (const id of ["session-keyboard", "session-mouse", "session-fixed-pointer", "session-files", "session-clipboard"])
+      for (const id of ["session-keyboard", "session-mouse", "session-fixed-pointer", "session-invert-wheel", "session-files", "session-clipboard"])
         byId(id).hidden = control.viewOnly;
       if (!visible && this.drag?.target === mouse) this.endDrag(null, true);
       grip.hidden = control.virtualMouse.fixedPointer;
@@ -209,6 +212,7 @@
       byId("session-mouse-label").textContent = this.mouseVisible ? "收起鼠标" : "虚拟鼠标";
       byId("session-mouse").setAttribute("aria-pressed", String(this.mouseVisible));
       byId("session-fixed-pointer").setAttribute("aria-pressed", String(control.virtualMouse.fixedPointer));
+      byId("session-invert-wheel").setAttribute("aria-pressed", String(control.invertWheel));
       byId("session-mouse-mode-label").textContent = control.state.mobileControlMode === "relative" ? "相对鼠标" : "绝对鼠标";
       this.layout();
     }
@@ -553,6 +557,11 @@
         control.cancelLocalInput();
         control.virtualMouse.fixedPointer = !control.virtualMouse.fixedPointer;
         saveMousePreference("fixedMousePointer", control.virtualMouse.fixedPointer);
+        this.updateMouse();
+      });
+      byId("session-invert-wheel").addEventListener("click", () => {
+        control.invertWheel = !control.invertWheel;
+        saveMousePreference(this.wheelPreference, control.invertWheel);
         this.updateMouse();
       });
       byId("session-mouse-mode").addEventListener("click", () => {

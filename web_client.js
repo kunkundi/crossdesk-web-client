@@ -1,5 +1,5 @@
 // Update this and the asset cache keys with: node scripts/set-version.js <version>
-const WEB_CLIENT_VERSION = "2026.12.10.1";
+const WEB_CLIENT_VERSION = "2026.12.13.1";
 
 const elements = {
   clientVersion: document.getElementById("client-version"),
@@ -1740,7 +1740,7 @@ function connect() {
   }
   if (elements.connectedOverlay) {
     elements.connectedOverlay.style.display = "block";
-    window.CrossDeskSessionControls?.start();
+    window.CrossDeskSessionControls?.start(connectionSession.signalingUrl, connectionSession.transmissionId);
   }
   // Show connecting overlay
   if (elements.connectingOverlay) {

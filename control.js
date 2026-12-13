@@ -355,6 +355,7 @@
     constructor() {
       this.dataChannel = null;
       this.viewOnly = false;
+      this.invertWheel = false;
       this.motionChannel = null;
       this.inputProtocol = false;
       this.inputEpoch = 0;
@@ -614,7 +615,7 @@
         type: ControlType.mouse,
         mouse: {
           ...this.state.normalizedPos,
-          s: scroll | 0,
+          s: (numericFlag === MouseFlag.wheel_vertical && this.invertWheel ? -scroll : scroll) | 0,
           flag: numericFlag,
         },
       };
