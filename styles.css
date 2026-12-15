@@ -742,47 +742,84 @@ video {
 
 /* The shield sits behind the mouse. The floating menu and orb sit above it. */
 #virtual-mouse {
+  --mouse-opacity: 55%;
+  --mouse-surface: rgb(255 255 255 / var(--mouse-opacity));
+  --mouse-button: rgb(194 194 194 / var(--mouse-opacity));
+  --mouse-border: rgb(212 218 226 / var(--mouse-opacity));
+  --mouse-ink: #303640;
+  --mouse-pressed: rgb(46 122 219 / 85%);
   position: fixed;
   width: 140px;
   height: 68px;
   flex-direction: column;
   border-radius: 18px;
-  background: white;
-  box-shadow: inset 0 0 0 0.5px #d4dae2;
+  overflow: hidden;
   pointer-events: auto;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
 }
+@media (prefers-color-scheme: dark) {
+  #virtual-mouse {
+    --mouse-surface: rgb(35 36 39 / var(--mouse-opacity));
+    --mouse-button: rgb(114 114 114 / var(--mouse-opacity));
+    --mouse-border: rgb(57 59 64 / var(--mouse-opacity));
+    --mouse-ink: white;
+    --mouse-pressed: rgb(53 103 219 / 85%);
+  }
+}
+#virtual-mouse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.5px var(--mouse-border);
+  pointer-events: none;
+}
 #virtual-mouse.fixed-pointer { height: 48px; }
+#virtual-mouse.is-dragging { --mouse-opacity: 85%; }
 #virtual-mouse button {
   position: relative;
   min-width: 0;
   padding: 0;
+  overflow: hidden;
+  border-radius: 0;
   background: transparent;
   transform: none;
+  transition: none;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
+#virtual-mouse button:focus-visible { outline-offset: -2px; }
+#virtual-mouse #virtual-mouse-grip,
+#virtual-wheel:not(.is-pressed) { background: var(--mouse-surface); }
 #virtual-mouse-grip { height: 20px; cursor: grab; }
-#virtual-mouse-grip:active { cursor: grabbing; }
+#virtual-mouse.is-dragging #virtual-mouse-grip { cursor: grabbing; }
 #virtual-mouse-grip::before {
   content: "";
   width: 28px;
   height: 3px;
   border-radius: 2px;
-  background: #808080;
+  background: var(--mouse-ink);
 }
-.virtual-mouse-row { display: flex; padding: 2px 4px; }
+.virtual-mouse-row {
+  display: flex;
+  border: solid var(--mouse-surface);
+  border-width: 2px 4px;
+}
 .virtual-mouse-row button { width: 44px; height: 44px; }
 .virtual-mouse-row button::before {
   content: "";
   width: 42px;
   height: 40px;
-  background: #edf0f4;
+  background: var(--mouse-button);
+  /* Fill only the space outside each face, clipped to its 44px target.
+     Painting the panel underneath would compound the two opacities. */
+  box-shadow: 0 0 0 24px var(--mouse-surface);
 }
 #virtual-left-btn::before { border-radius: 14px 6px 6px 14px; }
 #virtual-right-btn::before { border-radius: 6px 14px 14px 6px; }
+#virtual-wheel:not(.is-pressed)::before { content: none; }
 #virtual-wheel::before { width: 18px; height: 30px; border-radius: 6px; }
 #virtual-wheel::after {
   content: "";
@@ -790,11 +827,11 @@ video {
   width: 12px;
   height: 24px;
   border-radius: 2px;
-  color: rgb(48 54 64 / 72%);
+  color: var(--mouse-ink);
   background: linear-gradient(to bottom, currentColor 1.5px, transparent 1.5px)
     0 var(--wheel-offset, 2px) / 100% 5px repeat-y;
 }
-.virtual-mouse-row button.is-pressed::before { background: #2e7adb; }
+.virtual-mouse-row button.is-pressed::before { background: var(--mouse-pressed); }
 #virtual-wheel.is-pressed::after { color: white; }
 
 /* Virtual keyboard styles */

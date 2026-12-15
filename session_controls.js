@@ -411,6 +411,7 @@
       if (touch) event.preventDefault();
       control.cancelLocalInput();
       control.setDraggingPanel(true);
+      if (target === mouse) mouse.classList.add("is-dragging");
       this.drag = { target, touchId: touch?.identifier, x: point.clientX, y: point.clientY,
         left: rect.left, top: rect.top, moved: false };
       this.suppressClick = false;
@@ -445,6 +446,7 @@
       if (event?.changedTouches && !Array.from(event.changedTouches).some(t => t.identifier === drag.touchId)) return;
       this.drag = null;
       control.setDraggingPanel(false);
+      if (drag.target === mouse) mouse.classList.remove("is-dragging");
       this.suppressClick = drag.target === orb && (drag.moved || cancelled);
       if (drag.touchId !== undefined && !drag.moved && !cancelled && drag.target === orb) {
         this.toggle();
