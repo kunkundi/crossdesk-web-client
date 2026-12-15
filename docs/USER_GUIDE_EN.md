@@ -39,6 +39,7 @@ The virtual mouse starts in the lower-right corner. Drag its top grip to reposit
 | Relative movement | The default is “相对鼠标”; slide on the video to move the pointer by relative displacement |
 | Left / right click | Tap the video with one finger for a left click or two fingers for a right click. The panel’s left and right buttons click at the remote pointer’s current position. |
 | Drag | Press and slide from the left mouse button; release to finish dragging |
+| Middle-click or drag | Tap the wheel to middle-click. To drag with the middle button, hold the wheel still for about 350 ms, then slide your finger. Lift to release. |
 | Scroll | Slide the center wheel up or down, continuing beyond the button if needed. Lift to stop. |
 | Type keys | Tap “键盘” in the menu; drag the keyboard header to move it, or tap × to close it |
 | Zoom / pan | Pinch on the picture or its black borders to zoom between 1× and 3×. Drag with two fingers to pan while zoomed in. Double-tap the picture in normal mouse mode to reset zoom. |

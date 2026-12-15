@@ -23,6 +23,8 @@
   const CursorHiddenReason = { systemSuppressed: 2, noPointingDevice: 3 };
   const TAP_MAX_DURATION = 300;
   const TAP_MOVE_TOLERANCE = 10;
+  const WHEEL_STEP = 10;
+  const MIDDLE_HOLD_MS = 350;
   const DOUBLE_TAP_RADIUS = 12;
   const PINCH_SPAN_TOLERANCE = 6;
   const MOUSE_MODE_STORAGE_KEY = "crossdesk.mouseMode";
@@ -766,13 +768,16 @@
       }
     }
 
-    releaseMouseButtons() {
-      for (const button of this.pressedMouseButtons) {
-        this.sendMouseAction({
-          ...this.state.normalizedPos,
-          flag: this.buttonToFlag(button, false),
-        });
+    sendPhysicalButton(button, down) {
+      // A physical and a virtual press can own the same remote button.
+      for (const press of this.virtualPresses.values()) {
+        if (press.key === button && press.down) return;
       }
+      this.sendTouchMouseAction(this.buttonToFlag(button, down));
+    }
+
+    releaseMouseButtons() {
+      for (const button of this.pressedMouseButtons) this.sendPhysicalButton(button, false);
       this.pressedMouseButtons.clear();
       this.state.lastPointerPos = null;
     }
@@ -862,7 +867,7 @@
           if (event.pointerId != null) this.elements.video.setPointerCapture?.(event.pointerId);
         } else {
           this.pressedMouseButtons.add(button);
-          this.sendTouchMouseAction(this.buttonToFlag(button, true));
+          this.sendPhysicalButton(button, true);
         }
         return;
       }
@@ -894,10 +899,7 @@
       }
 
       this.pressedMouseButtons.add(button);
-      this.sendMouseAction({
-        ...this.state.normalizedPos,
-        flag: this.buttonToFlag(button, true),
-      });
+      this.sendPhysicalButton(button, true);
     }
 
     onPointerMove(event) {
@@ -967,7 +969,7 @@
             this.sendTouchMouseAction(MouseFlag.left_up);
           }
         } else if (this.pressedMouseButtons.delete(button)) {
-          this.sendTouchMouseAction(this.buttonToFlag(button, false));
+          this.sendPhysicalButton(button, false);
         }
         return;
       }
@@ -983,10 +985,7 @@
         // Pointer Lock or cancellation may already have released capture.
       }
       this.state.lastPointerPos = null;
-      this.sendMouseAction({
-        ...this.state.normalizedPos,
-        flag: this.buttonToFlag(button, false),
-      });
+      this.sendPhysicalButton(button, false);
     }
 
     onPointerCancel(event) {
@@ -1377,30 +1376,37 @@
       this.state.isMobile = !isDesktop;
 
       const { virtualLeftBtn, virtualRightBtn, virtualWheel } = this.elements;
-      for (const [button, key] of [[virtualLeftBtn, 0], [virtualRightBtn, 2], [virtualWheel, null]]) {
+      for (const [button, key] of [[virtualLeftBtn, 0], [virtualRightBtn, 2], [virtualWheel, 1]]) {
         if (!button) continue;
         const start = event => {
-          if (!this.isChannelOpen() || this.isDraggingAnyElement() ||
+          if (this.viewOnly || !this.isChannelOpen() || this.isDraggingAnyElement() ||
               this.virtualPresses.has(button) || (event.button != null && event.button !== 0)) return;
           const point = event.targetTouches?.[0] || event.changedTouches?.[0] || event;
           event.preventDefault();
           this.state.lastTap = null;
-          this.virtualPresses.set(button, { key, id: point.identifier, x: point.clientX,
-            y: point.clientY, remainder: 0 });
+          const press = { key, id: point.identifier, x: point.clientX, y: point.clientY,
+            startX: point.clientX, remainder: 0, down: false, holdTimer: null };
+          this.virtualPresses.set(button, press);
           button.classList?.add("is-pressed");
           if (this.state.touchGesture) this.state.touchGesture.cancelled = true;
-          if (key !== null) this.sendTouchMouseAction(this.buttonToFlag(key, true));
+          if (key === 1) {
+            press.holdTimer = setTimeout(() => {
+              press.holdTimer = null;
+              this.pressVirtualButton(press);
+            }, MIDDLE_HOLD_MS);
+          } else this.pressVirtualButton(press);
         };
         button.addEventListener("touchstart", start, { passive: false });
+        // Blur or a mode change may clear the press before lift. Still suppress
+        // the browser's compatibility mouse click for that cancelled touch.
+        button.addEventListener("touchend", event => event.preventDefault(), { passive: false });
         button.addEventListener("mousedown", start);
         // Keyboard and assistive activations have no preceding mouse down/up.
         button.addEventListener("click", event => {
-          if (event.detail !== 0 || !this.isChannelOpen() || this.virtualPresses.has(button)) return;
-          if (key === null) this.stepVirtualWheel(1);
-          else {
-            this.sendTouchMouseAction(this.buttonToFlag(key, true));
-            this.sendTouchMouseAction(this.buttonToFlag(key, false));
-          }
+          if (event.detail !== 0 || !this.isChannelOpen() || this.virtualPresses.has(button) ||
+              this.pressedMouseButtons.has(key)) return;
+          this.sendTouchMouseAction(this.buttonToFlag(key, true));
+          this.sendTouchMouseAction(this.buttonToFlag(key, false));
         });
       }
       virtualWheel?.addEventListener("keydown", event => {
@@ -1586,8 +1592,21 @@
     }
 
     stepVirtualWheel(direction) {
-      this.advanceWheel(direction * 10);
+      this.advanceWheel(direction * WHEEL_STEP);
       this.sendWheelSteps(direction);
+    }
+
+    pressVirtualButton(press) {
+      press.down = true;
+      if (!this.pressedMouseButtons.has(press.key)) {
+        this.sendTouchMouseAction(this.buttonToFlag(press.key, true));
+      }
+    }
+
+    cancelMiddleHold(press) {
+      if (press.holdTimer === null) return;
+      clearTimeout(press.holdTimer);
+      press.holdTimer = null;
     }
 
     trackVirtualPresses(event, ending) {
@@ -1597,18 +1616,21 @@
           : press.id === undefined ? event : null;
         if (!point) continue;
         event.preventDefault();
-        if (ending) {
+        const cancelled = event.type === "touchcancel" || event.type === "pointercancel" ||
+          event.crossdeskPointerCancelled;
+        if (cancelled || (ending && press.key !== 1)) {
           this.releaseVirtualPress(button, press);
           continue;
         }
         const dx = point.clientX - press.x, dy = point.clientY - press.y;
         press.x = point.clientX;
         press.y = point.clientY;
-        if (press.key === null) {
+        if (!press.down) {
           this.advanceWheel(dy);
           press.remainder += dy;
-          const steps = Math.trunc(press.remainder / 10);
-          press.remainder -= steps * 10;
+          const steps = Math.trunc(press.remainder / WHEEL_STEP);
+          if (steps || Math.abs(press.x - press.startX) >= WHEEL_STEP) this.cancelMiddleHold(press);
+          press.remainder -= steps * WHEEL_STEP;
           this.sendWheelSteps(steps);
         } else if (dx || dy) {
           this.ensureVideoRect();
@@ -1619,11 +1641,16 @@
             this.sendMouseAction({ ...this.state.normalizedPos, flag: MouseFlag.move });
           }
         }
+        if (ending) {
+          if (press.holdTimer !== null) this.pressVirtualButton(press);
+          this.releaseVirtualPress(button, press);
+        }
       }
     }
 
     releaseVirtualPress(button, press) {
-      if (press.key !== null) {
+      this.cancelMiddleHold(press);
+      if (press.down && !this.pressedMouseButtons.has(press.key)) {
         this.sendTouchMouseAction(this.buttonToFlag(press.key, false));
       }
       this.virtualPresses.delete(button);
