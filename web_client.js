@@ -1,5 +1,5 @@
 // Update this and the asset cache keys with: node scripts/set-version.js <version>
-const WEB_CLIENT_VERSION = "2026.12.15.2";
+const WEB_CLIENT_VERSION = "2026.12.18.1";
 
 const elements = {
   clientVersion: document.getElementById("client-version"),
@@ -346,9 +346,9 @@ class BrowserIceDiagnostics {
   }
 }
 
-// The desktop/mobile wire format: quality 0/1/2, preference 0/1/2.
-// Match mobile choices, with quality priority and 30 fps as Web defaults.
-const DEFAULT_VIDEO_SETTINGS = Object.freeze({ quality: 2, frame_rate: 30, preference: 1 });
+const DEFAULT_VIDEO_SETTINGS = Object.freeze({ quality: 2, frame_rate: 30 });
+// The wire protocol still requires a preference. Balanced selects automatic adaptation.
+const AUTO_VIDEO_PREFERENCE = 2;
 const STANDARD_FRAME_RATES = Object.freeze([30, 60]);
 const HIGH_REFRESH_FRAME_RATES = Object.freeze([...STANDARD_FRAME_RATES, 120, 144]);
 class BrowserVideoSettings {
@@ -388,21 +388,20 @@ class BrowserVideoSettings {
   request(values = DEFAULT_VIDEO_SETTINGS) {
     if (!this.current() || !this.state.supported || this.channel.readyState !== "open" || !values ||
         !Number.isInteger(values.quality) || values.quality < 0 || values.quality > 2 ||
-        !this.state.frameRates.includes(values.frame_rate) || !Number.isInteger(values.preference) ||
-        values.preference < 0 || values.preference > 2) return false;
+        !this.state.frameRates.includes(values.frame_rate)) return false;
     this.attempted = true;
     this.requestId = (this.requestId + 1) >>> 0;
-    const requested = { quality: values.quality, frame_rate: values.frame_rate,
-      preference: values.preference, request_id: this.requestId };
+    const { quality, frame_rate } = values;
+    const requested = { quality, frame_rate, request_id: this.requestId };
     this.state.requested = requested;
-    this.state.selection = { ...requested };
+    this.state.selection = { quality, frame_rate };
     this.state.status = "pending";
     this.clearTimer();
     this.requests.set(requested.request_id, requested);
     // Bound history while still accepting delayed acknowledgements of superseded requests.
     if (this.requests.size > 64) this.requests.delete(this.requests.keys().next().value);
     // Preserve the reliable input epoch barrier used by the native protocol.
-    if (!control.send({ type: 11, video_settings: requested })) {
+    if (!control.send({ type: 11, video_settings: { ...requested, preference: AUTO_VIDEO_PREFERENCE } })) {
       this.requests.delete(requested.request_id);
       this.rollback("failed");
       return false;
@@ -423,7 +422,8 @@ class BrowserVideoSettings {
 
   rollback(status) {
     this.state.status = status;
-    this.state.selection = { ...(this.state.applied || DEFAULT_VIDEO_SETTINGS) };
+    const { quality, frame_rate } = this.state.applied || DEFAULT_VIDEO_SETTINGS;
+    this.state.selection = { quality, frame_rate };
     this.notify();
   }
 
@@ -453,13 +453,15 @@ class BrowserVideoSettings {
     } else if (message?.type === 12 && this.state.supported) {
       const settings = message.video_settings;
       const requested = this.requests.get(settings?.request_id);
+      // Older hosts may echo any valid legacy preference. Only match the two user settings.
       if (!requested || typeof settings.accepted !== "boolean" ||
-          !Object.entries(requested).every(([key, value]) => settings[key] === value)) return;
+          !Number.isInteger(settings.preference) || settings.preference < 0 || settings.preference > 2 ||
+          settings.quality !== requested.quality || settings.frame_rate !== requested.frame_rate) return;
       this.requests.delete(settings.request_id);
       // Signed subtraction matches the native UInt32 sequence wrap rules.
       if (settings.accepted && (!this.state.applied ||
           ((settings.request_id - this.state.applied.request_id) | 0) >= 0)) {
-        this.state.applied = { ...settings };
+        this.state.applied = { ...requested, accepted: true };
       }
       if (settings.request_id === this.requestId) {
         this.clearTimer();

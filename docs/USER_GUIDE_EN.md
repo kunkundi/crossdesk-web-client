@@ -59,7 +59,7 @@ Successful selections are stored in this browser by signaling server, device ID 
 
 ### Video settings and network status
 
-- In **画面设置 (Video settings)**, choose low, medium, or high quality, set a frame rate limit, and select “帧率优先” (frame rate), “画质优先” (detail), or “平衡” (balance). The Web client requests 30 FPS by default. Hosts with video settings offer 30 and 60 FPS. Hosts with high frame rate support also offer 120 and 144 FPS. Wait for the host to acknowledge the change, and retry if the menu reports failure.
+- In **画面设置 (Video settings)**, choose low, medium, or high quality and set a frame rate limit. The Web client requests high quality at 30 FPS by default. Updated hosts automatically adjust video resolution and frame rate as network conditions and encoder load change. Hosts with video settings offer 30 and 60 FPS. Hosts with high frame rate support also offer 120 and 144 FPS. Wait for the host to acknowledge the change, and retry if the menu reports failure.
 - **网络状态 (Network status):** view resolution, frame rate, received video bitrate, packet loss, RTT, video buffering, decode time, and the direct / relay route. The browser cannot determine the transport used by the desktop host to reach TURN. Values depend on the browser statistics and available media; an unavailable metric is not necessarily zero.
 - **显示器 (Displays):** lists tracks supplied by the host; the page cannot expose a display the host is not sending.
 

@@ -142,7 +142,7 @@ All `Ms` values are in milliseconds. Interaction guards prevent browser actions 
 | [web_client.js](../web_client.js) | Signaling, WebRTC, connection state, audio, and display switching |
 | [file_transfer.js](../file_transfer.js) | File channel negotiation, chunked transfer, acknowledgments, and cancellation |
 | [file_download.js](../file_download.js) / [file_download_sw.js](../file_download_sw.js) | A download stream with backpressure, using the browser’s default download location and save settings |
-| [session_controls.js](../session_controls.js) | Floating menu, video preferences, network metrics, display selection, and disconnect confirmation |
+| [session_controls.js](../session_controls.js) | Floating menu, video settings, network metrics, display selection, and disconnect confirmation |
 | [display_resolutions.js](../display_resolutions.js) | Display-mode validation, request acknowledgement, timeouts, and browser persistence scoped by server and device |
 | [control.js](../control.js) | Control protocol, physical / virtual input, pointer lock, and touch zoom |
 | [turn_credentials.js](../turn_credentials.js) | Session STUN configuration validation and legacy TURN parser |
