@@ -81,9 +81,9 @@
     <!-- PWA Manifest (可选，用于更好的Web App体验) -->
     <link rel="manifest" href="manifest.json" />
 
-    <link rel="stylesheet" href="file_manager.css?v=2026.12.15.2">
-    <link rel="stylesheet" href="styles.css?v=2026.12.15.2" />
-    <script src="sponsors.js?v=2026.12.15.2" defer></script>
+    <link rel="stylesheet" href="file_manager.css?v=2026.12.19.1">
+    <link rel="stylesheet" href="styles.css?v=2026.12.19.1" />
+    <script src="sponsors.js?v=2026.12.19.1" defer></script>
     <script
       src="vendor/adapter-9.0.1.min.js"
       onload="console.info('[CrossDesk] Loaded WebRTC adapter from local: vendor/adapter-9.0.1.min.js');"
@@ -262,12 +262,14 @@
                     </svg><span>翻转滚轮方向</span>
                   </button>
                   <button type="button" id="session-mouse-mode" class="session-tile" ><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v7M6 10h12"/></svg><span id="session-mouse-mode-label">相对鼠标</span></button>
+                  <button type="button" id="session-camera" class="session-tile" data-needs-connection aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3Z"/><circle cx="9" cy="12" r="2.5"/></svg><span id="session-camera-label">共享摄像头</span></button>
                   <button type="button" id="session-display" class="session-tile" data-page="display"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span id="session-display-label">显示器</span></button>
                   <button type="button" id="session-video" class="session-tile" data-page="video"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="19" r="2"/></svg><span id="session-video-label">画面设置</span></button>
                   <button type="button" id="audio-toggle" class="session-tile" disabled aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4Z"/><path class="audio-icon-volume" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/><path class="audio-icon-mute" d="m17 9 5 6m0-6-5 6"/></svg><span id="audio-toggle-label">静音</span></button>
                   <button type="button" id="session-network" class="session-tile" data-page="network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v18h17M8 16v-4m5 4V8m5 8V5"/></svg><span id="session-network-label">网络状态</span></button>
                   <button type="button" id="session-files" class="session-tile" data-page="files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7Z M14 2v5h5 M8 12h8m-3-3 3 3-3 3 M16 18H8m3-3-3 3 3 3"/></svg><span id="session-files-label">文件传输</span></button>
                   <button type="button" id="session-clipboard" class="session-tile" data-page="clipboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 11h6m-6 4h6"/></svg><span>剪贴板</span></button>
+                <p id="session-camera-feedback" class="session-detail" role="status" aria-live="polite" hidden></p>
                 </div>
                 <div data-session-page="clipboard" hidden>
                   <p id="clipboard-state" class="session-detail" role="status" aria-live="polite">正在连接…</p>
@@ -431,15 +433,16 @@
     </div>
 
 
-    <script src="control.js?v=2026.12.15.2"></script>
-    <script src="turn_credentials.js?v=2026.12.15.2"></script>
-    <script src="file_download.js?v=2026.12.15.2"></script>
-    <script src="file_browser.js?v=2026.12.15.2"></script>
-    <script src="file_transfer.js?v=2026.12.15.2"></script>
-    <script src="file_manager.js?v=2026.12.15.2"></script>
-    <script src="clipboard.js?v=2026.12.15.2"></script>
-    <script src="display_resolutions.js?v=2026.12.15.2"></script>
-    <script src="web_client.js?v=2026.12.15.2"></script>
-    <script src="session_controls.js?v=2026.12.15.2"></script>
+    <script src="control.js?v=2026.12.19.1"></script>
+    <script src="turn_credentials.js?v=2026.12.19.1"></script>
+    <script src="file_download.js?v=2026.12.19.1"></script>
+    <script src="file_browser.js?v=2026.12.19.1"></script>
+    <script src="file_transfer.js?v=2026.12.19.1"></script>
+    <script src="file_manager.js?v=2026.12.19.1"></script>
+    <script src="clipboard.js?v=2026.12.19.1"></script>
+    <script src="display_resolutions.js?v=2026.12.19.1"></script>
+    <script src="camera_share.js?v=2026.12.19.1"></script>
+    <script src="web_client.js?v=2026.12.19.1"></script>
+    <script src="session_controls.js?v=2026.12.19.1"></script>
   </body>
 </html>

@@ -5,6 +5,9 @@
     audio_capture: 2,
     host_infomation: 3,
     display_id: 4,
+    camera_request: 24,
+    camera_status: 25,
+    camera_frame: 26,
   };
 
   const MouseFlag = {

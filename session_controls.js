@@ -47,6 +47,7 @@
       this.setConnected(false);
       this.renderFiles(window.CrossDeskFiles);
       this.renderClipboard(window.CrossDeskClipboard);
+      this.renderCamera();
     }
 
     // Fixed overlays use the visual viewport so browser chrome, zoom and safe
@@ -116,6 +117,7 @@
       control.virtualMouse.manualPosition = null;
       control.hideVirtualKeyboard();
       this.close();
+      this.renderCamera();
     }
 
     stop() {
@@ -126,6 +128,7 @@
       this.active = false;
       this.videoReady = false;
       this.setConnected(false);
+      window.CrossDeskCamera?.stopShare?.(true);
       control.hideVirtualKeyboard();
       control.cancelLocalInput();
       this.updateMouse();
@@ -138,8 +141,10 @@
         control.cancelLocalInput();
         control.hideVirtualKeyboard();
       }
+      window.CrossDeskCamera?.setConnected?.(connected);
       this.updateMouse();
       this.renderResolutions(window.CrossDeskDisplayResolutions);
+      this.renderCamera();
     }
 
     setVideoReady() {
@@ -179,6 +184,7 @@
       this.renderNetwork(window.CrossDeskStats);
       this.renderFiles(window.CrossDeskFiles);
       this.renderClipboard(window.CrossDeskClipboard);
+      this.renderCamera();
       (page === "disconnect" ? byId("session-disconnect-cancel") : byId("session-menu-close")).focus({ preventScroll: true });
     }
 
@@ -214,7 +220,35 @@
       byId("session-fixed-pointer").setAttribute("aria-pressed", String(control.virtualMouse.fixedPointer));
       byId("session-invert-wheel").setAttribute("aria-pressed", String(control.invertWheel));
       byId("session-mouse-mode-label").textContent = control.state.mobileControlMode === "relative" ? "相对鼠标" : "绝对鼠标";
+      this.renderCamera();
       this.layout();
+    }
+
+    renderCamera() {
+      const button = byId("session-camera");
+      const feedback = byId("session-camera-feedback");
+      const camera = window.CrossDeskCamera;
+      const supported = camera?.supported === true;
+      const status = camera?.status || "off";
+      const active = status === "requesting" || status === "starting" ||
+        status === "sharing";
+      if (button) {
+        button.hidden = !supported || control.viewOnly;
+        button.setAttribute("aria-pressed", String(active));
+        button.disabled = !this.connected || !supported || control.viewOnly ||
+          !control.isChannelOpen?.();
+        const label = byId("session-camera-label");
+        if (label) {
+          label.textContent = status === "requesting" ? "正在请求共享摄像头…" :
+            status === "starting" ? "正在启动摄像头…" :
+            status === "sharing" ? "停止共享摄像头" : "共享摄像头";
+        }
+      }
+      if (feedback) {
+        const message = supported && !control.viewOnly ? (camera?.message || "") : "";
+        feedback.hidden = !message;
+        feedback.textContent = message;
+      }
     }
 
     renderClipboard(clipboard) {
@@ -542,9 +576,15 @@
       byId("session-view-only").addEventListener("click", () => {
         this.filePickerSession = null;
         control.setViewOnly(!control.viewOnly);
+        window.CrossDeskCamera?.onViewOnlyChanged?.(control.viewOnly);
         if (control.viewOnly && control.state.isMobile) this.close();
         else this.updateMouse();
         this.renderResolutions(window.CrossDeskDisplayResolutions);
+      });
+      byId("session-camera").addEventListener("click", () => {
+        control.cancelLocalInput();
+        window.CrossDeskCamera?.toggle();
+        this.renderCamera();
       });
       byId("session-keyboard").addEventListener("click", () => {
         this.close(); control.toggleVirtualKeyboard();
