@@ -149,6 +149,7 @@ manifest.json
 | [tests/turn_credentials_test.js](../tests/turn_credentials_test.js) | TURN 凭据解析测试 |
 | [tests/control_touch_test.js](../tests/control_touch_test.js) | 触控点击、移动与缩放的事件回归测试 |
 | [tests/web_client_signaling_test.js](../tests/web_client_signaling_test.js) | Answer 及时发送、候选补发与连接取消的信令回归测试 |
+| [tests/camera_share_test.js](../tests/camera_share_test.js) | Web 摄像头共享状态机、权限/占用提示、停止路径与分块 JPEG 上传协议测试 |
 | [vendor/README.md](../vendor/README.md) | WebRTC Adapter 的版本与来源 |
 
 安装 Node.js 后，可以直接运行现有测试和语法检查，无需安装依赖：
@@ -157,8 +158,10 @@ manifest.json
 node tests/turn_credentials_test.js
 node tests/control_touch_test.js
 node --test tests/web_client_signaling_test.js
+node tests/camera_share_test.js
 node --check web_client.js
 node --check control.js
+node --check camera_share.js
 node --check turn_credentials.js
 node --check file_download.js
 node --check file_download_sw.js
