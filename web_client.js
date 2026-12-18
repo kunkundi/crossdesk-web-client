@@ -1,5 +1,5 @@
 // Update this and the asset cache keys with: node scripts/set-version.js <version>
-const WEB_CLIENT_VERSION = "2026.12.15.2";
+const WEB_CLIENT_VERSION = "2026.12.19.1";
 
 const elements = {
   clientVersion: document.getElementById("client-version"),
@@ -1336,6 +1336,8 @@ function createPeerConnection() {
   peer.crossdeskRemoteDescriptionReady = false;
   peer.crossdeskIceDiagnostics = new BrowserIceDiagnostics(peer);
   peer.crossdeskVideoSettings = new BrowserVideoSettings(peer);
+  peer.crossdeskCamera = window.CrossDeskCameraShare
+    ? new window.CrossDeskCameraShare(peer) : null;
   peer.crossdeskDisplayResolutions = createDisplayResolutionSession(peer);
   peer.crossdeskFiles = window.CrossDeskFileTransferSession
     ? new window.CrossDeskFileTransferSession(peer) : null;
@@ -1553,6 +1555,7 @@ function bindDataChannel(channel, peer) {
       else if (typeof data?.text === "function") data = await data.text();
       if (peer !== pc || channel !== control.dataChannel || typeof data !== "string" || data.length > 65536) return;
       const message = JSON.parse(data);
+      peer.crossdeskCamera?.receiveControl(message);
       if (message?.type === 8) control.receiveCursorState(message.cursor_state);
       else peer.crossdeskVideoSettings.receive(message);
     } catch (_) { /* Ignore unrelated or malformed control messages. */ }
@@ -1795,6 +1798,7 @@ function teardownPeerConnection() {
   setAudioToggleVisible(false);
   pc.crossdeskQos?.close();
   pc.crossdeskVideoSettings?.close();
+  pc.crossdeskCamera?.dispose();
   pc.crossdeskDisplayResolutions?.close();
   pc.crossdeskFiles?.close();
   pc.crossdeskClipboard?.close();
