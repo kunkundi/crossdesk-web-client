@@ -105,8 +105,9 @@
 
     start(server, remoteId) {
       const url = new URL(server);
-      this.wheelPreference = "invertWheel:" + JSON.stringify([url.origin, url.pathname, remoteId]);
-      control.invertWheel = readMousePreference(this.wheelPreference, false);
+      this.devicePreference = JSON.stringify([url.origin, url.pathname, remoteId]);
+      control.invertWheel = readMousePreference("invertWheel:" + this.devicePreference, false);
+      control.autoKeyboard = readMousePreference("autoKeyboard:" + this.devicePreference, false);
       control.setViewOnly(false);
       this.active = true;
       this.videoReady = false;
@@ -213,6 +214,9 @@
       byId("session-mouse").setAttribute("aria-pressed", String(this.mouseVisible));
       byId("session-fixed-pointer").setAttribute("aria-pressed", String(control.virtualMouse.fixedPointer));
       byId("session-invert-wheel").setAttribute("aria-pressed", String(control.invertWheel));
+      const autoKeyboard = byId("session-auto-keyboard");
+      autoKeyboard.hidden = control.viewOnly || !control.state.isMobile || !control.supportsTextFocus;
+      autoKeyboard.setAttribute("aria-pressed", String(control.autoKeyboard));
       byId("session-mouse-mode-label").textContent = control.state.mobileControlMode === "relative" ? "相对鼠标" : "绝对鼠标";
       this.layout();
     }
@@ -561,9 +565,14 @@
         saveMousePreference("fixedMousePointer", control.virtualMouse.fixedPointer);
         this.updateMouse();
       });
+      byId("session-auto-keyboard").addEventListener("click", () => {
+        control.autoKeyboard = !control.autoKeyboard;
+        saveMousePreference("autoKeyboard:" + this.devicePreference, control.autoKeyboard);
+        this.updateMouse();
+      });
       byId("session-invert-wheel").addEventListener("click", () => {
         control.invertWheel = !control.invertWheel;
-        saveMousePreference(this.wheelPreference, control.invertWheel);
+        saveMousePreference("invertWheel:" + this.devicePreference, control.invertWheel);
         this.updateMouse();
       });
       byId("session-mouse-mode").addEventListener("click", () => {

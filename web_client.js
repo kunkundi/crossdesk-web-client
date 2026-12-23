@@ -1555,7 +1555,12 @@ function bindDataChannel(channel, peer) {
       else if (typeof data?.text === "function") data = await data.text();
       if (peer !== pc || channel !== control.dataChannel || typeof data !== "string" || data.length > 65536) return;
       const message = JSON.parse(data);
+      if (message?.type === 3) {
+        control.supportsTextFocus = message.host_info?.supports_text_focus === true;
+        window.CrossDeskSessionControls?.updateMouse?.();
+      }
       if (message?.type === 8) control.receiveCursorState(message.cursor_state);
+      else if (message?.type === 24) control.receiveTextFocus(message.text_focus);
       else peer.crossdeskVideoSettings.receive(message);
     } catch (_) { /* Ignore unrelated or malformed control messages. */ }
   });

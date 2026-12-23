@@ -358,6 +358,11 @@
       this.dataChannel = null;
       this.viewOnly = false;
       this.invertWheel = false;
+      this.autoKeyboard = false;
+      this.supportsTextFocus = false;
+      this.focusSequence = 0;
+      this.focusPress = null;
+      this.pendingFocus = null;
       this.motionChannel = null;
       this.inputProtocol = false;
       this.inputEpoch = 0;
@@ -474,6 +479,7 @@
         this.resetZoom();
         this.state.normalizedPos = { x: 0.5, y: 0.5 };
         this.displayId = 0;
+        this.supportsTextFocus = false;
         this.cursorSequence = null;
         this.lastMouseInputAt = -Infinity;
         this.virtualMouse.hostPointerMissing = false;
@@ -494,6 +500,41 @@
         this.inputSequence = 0;
       }
       this.dataChannel = channel;
+    }
+
+    trackTextFocus(action) {
+      if (!this.state.isMobile || !this.autoKeyboard || !this.supportsTextFocus ||
+          this.elements.virtualKeyboard?.style.display !== "none") return;
+      const { x, y, flag } = action.mouse;
+      if (flag !== MouseFlag.move) this.pendingFocus = null;
+      if (flag === MouseFlag.left_down) {
+        this.focusPress = { x, y, at: performance.now() };
+        return;
+      }
+      const press = this.focusPress;
+      if (!press) return;
+      if (Math.abs(x - press.x) > .012 || Math.abs(y - press.y) > .012 ||
+          performance.now() - press.at >= 500) {
+        this.focusPress = null;
+        return;
+      }
+      if (flag === MouseFlag.move) return;
+      this.focusPress = null;
+      if (flag !== MouseFlag.left_up) return;
+      this.focusSequence = this.focusSequence % 0x7fffffff + 1;
+      this.pendingFocus = { id: this.focusSequence, expires: performance.now() + 1500 };
+      action.focus_request = this.focusSequence;
+    }
+
+    receiveTextFocus(focus) {
+      const pending = this.pendingFocus;
+      if (!pending || focus?.request_id !== pending.id) return;
+      this.pendingFocus = null;
+      if (!this.state.isMobile || !this.autoKeyboard || !this.supportsTextFocus ||
+          this.viewOnly || document.hidden || !this.isChannelOpen() ||
+          focus.display_id !== this.displayId || performance.now() > pending.expires) return;
+      if (focus.state === "editable" && this.elements.virtualKeyboard?.style.display === "none")
+        this.showVirtualKeyboard();
     }
 
     receiveCursorState(state) {
@@ -622,6 +663,7 @@
         },
       };
 
+      this.trackTextFocus(action);
       if (numericFlag === MouseFlag.move && this.motionChannel?.readyState === "open") {
         this.sendMotion(action);
       } else if (numericFlag !== MouseFlag.move ||
@@ -1479,12 +1521,16 @@
     }
 
     showVirtualKeyboard() {
+      this.focusPress = null;
+      this.pendingFocus = null;
       if (!this.elements.virtualKeyboard) return;
       this.elements.virtualKeyboard.style.display = "block";
       window.CrossDeskSessionControls?.layout();
     }
 
     hideVirtualKeyboard() {
+      this.focusPress = null;
+      this.pendingFocus = null;
       this.releaseVirtualKeys();
       if (!this.elements.virtualKeyboard || this.elements.virtualKeyboard.style.display === "none") return;
       this.elements.virtualKeyboard.style.display = "none";
@@ -1558,6 +1604,8 @@
     }
 
     cancelLocalInput() {
+      this.focusPress = null;
+      this.pendingFocus = null;
       this.fixedPointerDrag = null;
       this.state.lastTap = null;
       window.CrossDeskClipboard?.cancelPaste();
