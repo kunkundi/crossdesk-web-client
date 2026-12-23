@@ -46,7 +46,9 @@ The virtual mouse starts in the lower-right corner. Drag its top grip to reposit
 | Pan with the pointer | Edge panning also works when sliding in relative mode or dragging a virtual mouse button. Push toward the top of the virtual keyboard to reveal content behind it. Lifting retains the view. Zoom back to 1× or switch displays to recenter. |
 | Minimize virtual mouse | Tap “收起鼠标” in the floating menu to hide the buttons. Tap “虚拟鼠标” to show them again. |
 
-When the host supports text field detection, turn on **自动弹出键盘** in the touch menu. The option is off by default and saved in this browser for each remote device. Tap an editable field to open the web client’s virtual keyboard. Password fields and unrecognized controls do not trigger it. Tapping a blank area leaves the keyboard open. If you close it, it stays closed until you tap a field again.
+When the host supports text field detection, turn on **自动弹出键盘** in the touch menu. The option is off by default and saved in this browser for each remote device. Tap an editable field to open the web client’s virtual keyboard. Recognized password fields and read-only areas do not trigger it. Tapping a blank area leaves the keyboard open. If you close it, it stays closed until you tap a field again.
+
+If the app does not identify the field, the host checks the existing video frames for a blinking vertical caret near your tap. This can take up to two seconds. If the caret is steady or far from your tap, use **键盘** (Keyboard) in the touch menu to open the keyboard manually.
 
 The touch layout uses the browser's pointer and hover capabilities, not screen size alone. The virtual keyboard sends key codes and does not provide a local input-method text submission interface.
 

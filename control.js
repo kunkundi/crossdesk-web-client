@@ -522,7 +522,7 @@
       this.focusPress = null;
       if (flag !== MouseFlag.left_up) return;
       this.focusSequence = this.focusSequence % 0x7fffffff + 1;
-      this.pendingFocus = { id: this.focusSequence, expires: performance.now() + 1500 };
+      this.pendingFocus = { id: this.focusSequence, expires: performance.now() + 2300 };
       action.focus_request = this.focusSequence;
     }
 
