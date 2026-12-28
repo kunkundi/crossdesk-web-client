@@ -583,7 +583,8 @@
 
     sendMotion(action) {
       if (this.viewOnly) return;
-      this.pendingMotion = action;
+      this.pendingMotion = this.stampDisplay ? this.stampDisplay(action) : action;
+      if (!this.pendingMotion) return;
       if (this.motionTimer !== null) return;
       const flush = () => {
         this.motionTimer = null;
@@ -616,6 +617,8 @@
       if (!this.isChannelOpen() || (this.viewOnly &&
           (action.type === ControlType.mouse || action.type === ControlType.keyboard))) return false;
       try {
+        if (this.stampDisplay) action = this.stampDisplay(action);
+        if (!action) return false;
         // Button/key/display actions form barriers across the reliable and
         // motion streams. Their coordinates supersede pending older motion.
         if (this.inputProtocol) {
@@ -708,7 +711,7 @@
         type: ControlType.display_id,
         display_id: numericId | 0,
       };
-      this.send(action);
+      return this.send(action);
     }
 
     sendRawMessage(raw) {

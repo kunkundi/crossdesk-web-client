@@ -1129,7 +1129,7 @@ function handleSignalingMessage(message) {
   if (!isPlainObject(message) || typeof message.type !== "string") {
     return;
   }
-  if (["offer", "new_candidate_mid", "user_join_transmission"].includes(message.type) &&
+  if (["offer", "video_update", "new_candidate_mid", "user_join_transmission"].includes(message.type) &&
       !isCurrentSessionMessage(message)) return;
 
   switch (message.type) {
@@ -1225,11 +1225,18 @@ function handleSignalingMessage(message) {
         connectionSession.iceConfig = config;
       }
       try {
-        handleOffer({ type: "offer", sdp: message.sdp }, message.route_generation);
+        handleOffer({ type: "offer", sdp: message.sdp }, message.route_generation, message.video_update);
       } catch (err) {
         console.error("Failed to create peer connection", err.name);
         failConnection("连接失败，请检查连接配置后重试");
       }
+      break;
+    case "video_update":
+      if (pc && pc.crossdeskSession === connectionSession &&
+          message.transmission_id === connectionSession.transmissionId &&
+          message.remote_user_id === connectionSession.transmissionId &&
+          pc.crossdeskRemoteUfrags.has(message.ufrag))
+        pc.displayUpdates.receive(message.update);
       break;
     case "new_candidate_mid":
       receiveRemoteIceCandidate(message);
@@ -1283,7 +1290,7 @@ function sendLogin() {
 
 connectSignaling(false);
 
-function handleOffer(offer, routeGeneration) {
+function handleOffer(offer, routeGeneration, videoUpdate) {
   const remoteUfrags = iceUfrags(offer.sdp);
   if (pc) {
     for (const ufrag of pc.crossdeskRemoteUfrags) {
@@ -1313,13 +1320,216 @@ function handleOffer(offer, routeGeneration) {
       peer.crossdeskRemoteDescriptionReady = true;
       peer.crossdeskIceDiagnostics.event("remote_description");
       flushRemoteIceCandidates(peer);
-      return sendAnswer(peer);
+      return sendAnswer(peer, videoUpdate);
     })
     .catch((err) => {
       if (!isConnectionSessionActive || peer !== pc) return;
       console.error("Failed to handle offer", err);
       failConnection("连接失败，请稍后重试");
     });
+}
+
+// Only WebRTC signaling uses MIDs. Display updates refer to logical stream IDs,
+// which can change even when the browser reuses a receiver and its track.
+class DisplayUpdates {
+  constructor(peer) {
+    this.peer = peer;
+    this.busy = false;
+    this.request = 0;
+    this.pending = 0;
+    this.revision = 0;
+    this.view = 0;
+    this.active = -1;
+    this.published = [];
+    this.ready = false;
+  }
+
+  get supported() { return !!this.tracks; }
+
+  bindings(streams) {
+    // The signaling envelope bounds the manifest. The desktop's display
+    // selector has its own separate limit in publish().
+    if (!Array.isArray(streams)) return null;
+    const ids = new Set(), byMid = new Map();
+    for (const s of streams) {
+      if (typeof s?.stream_id !== "string" || !s.stream_id || s.stream_id.length > 64 ||
+          ids.has(s.stream_id) || typeof s.mid !== "string" || !s.mid ||
+          s.mid.length > 64 || byMid.has(s.mid)) return null;
+      ids.add(s.stream_id);
+      byMid.set(s.mid, s.stream_id);
+    }
+    return byMid;
+  }
+
+  // Read the negotiated receivers after applying the answer. A reused MID
+  // need not fire a new track event, and rejected sections have no video.
+  negotiatedTracks(bindings) {
+    const tracks = new Map();
+    for (const { mid, currentDirection, receiver } of this.peer.getTransceivers()) {
+      const id = bindings.get(mid);
+      if (id && (currentDirection === "recvonly" || currentDirection === "sendrecv") &&
+          receiver.track.kind === "video" && receiver.track.readyState !== "ended")
+        tracks.set(id, receiver.track);
+    }
+    return tracks;
+  }
+
+  stamp(action) {
+    if (action.type === 3 && this.supported) {
+      return { ...action, host_info: { ...action.host_info, display_updates_version: 1 } };
+    }
+    if (!this.revision || ![0, 4, 15, 17].includes(action.type)) return action;
+    const slot = action.type === 4 ? action.display_id :
+      action.type === 15 ? action.display_resolution?.display_id : this.active;
+    const output = this.published[slot];
+    if (!output?.available || ((action.type === 0 || action.type === 17) &&
+        (this.pending || !this.ready))) return null;
+    const stamped = { ...action, binding: output.binding,
+      display_revision: this.revision, view_epoch: this.view };
+    if (action.type === 4) stamped.request_id = this.pending = ++this.request;
+    return stamped;
+  }
+
+  publish(info) {
+    if (!this.supported || info?.display_updates_version !== 1 ||
+        !Number.isSafeInteger(info.display_revision) || info.display_revision < Math.max(1, this.revision) ||
+        !Number.isSafeInteger(info.view_epoch) || info.view_epoch < Math.max(1, this.view) ||
+        !Array.isArray(info.displays) || info.displays.length !== info.display_num ||
+        !info.displays.length || info.displays.length > 32) return;
+    const active = info.active_display ?? -1;
+    const names = new Set();
+    for (const d of info.displays) {
+      if (d?.available === false) continue;
+      if (d?.available !== true || !Number.isSafeInteger(d.binding) || d.binding < 1 ||
+          typeof d.stream_id !== "string" || !d.stream_id || names.has(d.stream_id) ||
+          d.right <= d.left || d.bottom <= d.top) return;
+      names.add(d.stream_id);
+    }
+    if (active !== -1 && (!Number.isInteger(active) || !info.displays[active]?.available)) return;
+    const previous = this.published[this.active];
+    const next = info.displays[active];
+    const changed = this.view !== info.view_epoch || this.active !== active ||
+      previous?.binding !== next?.binding || previous?.stream_id !== next?.stream_id;
+    this.host = info;
+    this.published = info.displays;
+    this.revision = info.display_revision;
+    this.view = info.view_epoch;
+    if (info.selection_result?.request_id === this.pending) this.pending = 0;
+    const select = elements.displaySelect;
+    trackMap.clear();
+    const options = [];
+    this.published.forEach((d, slot) => {
+      if (!d.available) return;
+      const track = this.tracks.get(d.stream_id);
+      if (!track || track.readyState === "ended") return;
+      trackMap.set(slot, track);
+      const option = document.createElement("option");
+      option.value = String(slot);
+      option.textContent = d.name || d.stream_id;
+      options.push(option);
+    });
+    if (select) {
+      select.replaceChildren(...options);
+      select.value = String(active);
+      select.disabled = options.length === 0;
+    }
+    const video = elements.video;
+    const track = trackMap.get(active);
+    if (changed) control.clearPendingMotion();
+    this.active = control.displayId = active;
+    if (!track) {
+      this.ready = false;
+      this.peer.cancelFrameWait?.();
+      if (video) video.srcObject = null;
+    } else if (video) {
+      const newTrack = video.srcObject?.getVideoTracks()[0] !== track;
+      // A reused transceiver can keep both the track and the last decoded frame.
+      if (changed || newTrack) {
+        this.ready = false;
+        if (newTrack || !video.requestVideoFrameCallback) video.srcObject = new MediaStream([track]);
+        waitForDisplayFrame(this.peer, track, active);
+      }
+    }
+    this.peer.crossdeskDisplayResolutions?.notify();
+  }
+
+  start(capability) {
+    if (capability?.version !== 1 || !this.peer.getTransceivers) return;
+    const bindings = this.bindings(capability.streams);
+    if (!bindings?.size) return;
+    this.tracks = this.negotiatedTracks(bindings);
+  }
+
+  receive(message) {
+    if (!this.supported || this.busy || message?.op !== "offer" ||
+        !Number.isSafeInteger(message.tx) || message.tx < 1) return;
+    this.busy = true;
+    this.answer(message)
+      .catch(error => console.warn("Screen update failed", error))
+      .finally(() => { this.busy = false; });
+  }
+
+  async answer(offer) {
+    const peer = this.peer;
+    const session = peer.crossdeskSession;
+    const current = () => peer === pc && session === connectionSession && isConnectionSessionActive;
+    if (!current()) return;
+    const body = JSON.stringify(offer);
+    if (this.last && offer.tx <= this.last.tx) {
+      if (this.last.body === body) sendSignaling(this.last.answer, { label: "video_update" });
+      return;
+    }
+    if (peer.signalingState !== "stable") return;
+    const bindings = this.bindings(offer.streams);
+    const ufrag = iceUfrags(peer.localDescription?.sdp).values().next().value;
+    if (!ufrag) return;
+    const reply = { type: "video_update", transmission_id: session.transmissionId,
+      user_id: session.userId, remote_user_id: session.transmissionId, ufrag,
+      update: { op: "answer", tx: offer.tx } };
+    try {
+      // Ignore stale ICE generations. Explicitly reject a malformed offer for
+      // this generation so retries get a definite, repeatable answer.
+      if (!bindings || typeof offer.sdp !== "string" || offer.sdp.length > 64 * 1024)
+        throw new Error("Invalid video update offer");
+      const ufrags = iceUfrags(offer.sdp);
+      if (!ufrags.size) throw new Error("Missing ICE username fragment");
+      if ([...ufrags].some(value => !peer.crossdeskRemoteUfrags.has(value))) return;
+      const video = new Set();
+      for (const m of offer.sdp.split(/^m=/m).slice(1)) {
+        if (!m.startsWith("video ") || m.startsWith("video 0 ") || /^a=inactive\r?$/m.test(m)) continue;
+        const mid = m.match(/^a=mid:([^\s]+)/m)?.[1];
+        if (!bindings.has(mid) || video.has(mid) || /^a=recvonly\r?$/m.test(m))
+          throw new Error("Invalid video update section");
+        video.add(mid);
+      }
+      if (video.size !== bindings.size) throw new Error("Incomplete video update mapping");
+      await peer.setRemoteDescription({ type: "offer", sdp: offer.sdp });
+      if (!current()) return;
+      const answer = await peer.createAnswer();
+      if (!current()) return;
+      // Check the complete WSS message before committing the local answer.
+      reply.update.sdp = answer.sdp;
+      if (!iceUfrags(answer.sdp).has(ufrag) ||
+          new TextEncoder().encode(JSON.stringify(reply)).length > 64 * 1024)
+        throw new Error("Invalid video update answer");
+      await peer.setLocalDescription(answer);
+    } catch (error) {
+      if (!current()) return;
+      if (peer.signalingState === "have-remote-offer")
+        await peer.setRemoteDescription({ type: "rollback" });
+      if (peer.signalingState !== "stable") throw error;
+      delete reply.update.sdp;
+      reply.update.status = "rejected";
+      console.warn("Screen update rejected", error);
+    }
+    if (!current()) return;
+    this.last = { tx: offer.tx, body, answer: reply };
+    sendSignaling(reply, { label: "video_update" });
+    if (reply.update.sdp) {
+      this.tracks = this.negotiatedTracks(bindings);
+      if (this.host) this.publish(this.host);
+    }
+  }
 }
 
 function createPeerConnection() {
@@ -1329,6 +1539,8 @@ function createPeerConnection() {
   };
 
   const peer = new RTCPeerConnection(config);
+  peer.displayUpdates = new DisplayUpdates(peer);
+  control.stampDisplay = action => peer.displayUpdates.stamp(action);
   peer.crossdeskSession = connectionSession;
   connectionSession.generation++;
   peer.crossdeskRemoteUfrags = new Set();
@@ -1438,7 +1650,9 @@ function createPeerConnection() {
     // Handle video tracks
     if (track.kind !== "video" || !elements.video) return;
     
-    // Use track index as display_id (0, 1, 2, ...)
+    if (peer.displayUpdates.supported) return;
+
+    // Legacy peers only have a track index.
     const currentIndex = trackIndex;
     trackIndex++;
     
@@ -1556,6 +1770,7 @@ function bindDataChannel(channel, peer) {
       if (peer !== pc || channel !== control.dataChannel || typeof data !== "string" || data.length > 65536) return;
       const message = JSON.parse(data);
       if (message?.type === 3) {
+        peer.displayUpdates.publish(message.host_info);
         control.supportsTextFocus = message.host_info?.supports_text_focus === true;
         window.CrossDeskSessionControls?.updateMouse?.();
       }
@@ -1574,6 +1789,10 @@ function bindDataChannel(channel, peer) {
     // File support is determined by the registered channels, independently of QoS.
     peer.crossdeskFiles?.probe();
     peer.crossdeskClipboard?.probe();
+    if (!advertised && peer.displayUpdates.supported) {
+      control.send({ type: 3, host_info: { host_name: "Web 浏览器", platform: "unknown",
+        display_num: 0, displays: [], supports_file_browser: !!peer.crossdeskFiles?.browser?.local?.handle } });
+    }
     // Only probe hosts that advertise support in the channel's DCEP metadata.
     // Legacy hosts parse control messages as numeric action types and would
     // log an error for an unsolicited web_qos_hello.
@@ -1595,12 +1814,13 @@ function bindDataChannel(channel, peer) {
 
 }
 
-async function sendAnswer(peer) {
+async function sendAnswer(peer, videoUpdate) {
   const answer = await peer.createAnswer();
   if (!isConnectionSessionActive || peer !== pc) return;
   await peer.setLocalDescription(answer);
   if (!isConnectionSessionActive || peer !== pc) return;
 
+  peer.displayUpdates.start(videoUpdate);
   // Older desktops start gathering after receiving our answer. Send it now;
   // onicecandidate trickles candidates as they arrive, even if a STUN
   // server is slow or unreachable. The overall connection timeout still applies.
@@ -1611,6 +1831,7 @@ async function sendAnswer(peer) {
       user_id: peer.crossdeskSession.userId,
       remote_user_id: peer.crossdeskSession.transmissionId,
       sdp: peer.localDescription.sdp,
+      ...(peer.displayUpdates.supported ? { video_update: { version: 1, receive: true } } : {}),
     },
     {
       label: "answer",
@@ -1764,7 +1985,8 @@ function waitForDisplayFrame(peer, track, index) {
   if (!peer || peer !== pc || !video) return;
   peer.cancelFrameWait?.();
   const session = connectionSession;
-  const stream = track.id || `Display${index + 1}`;
+  const view = peer.displayUpdates?.view;
+  const stream = peer.displayUpdates?.published[index]?.stream_id || track.id || `Display${index + 1}`;
   peer.crossdeskQos.setAwaitingStream(stream, index);
   let callbackId = null;
   const cancel = () => {
@@ -1775,8 +1997,10 @@ function waitForDisplayFrame(peer, track, index) {
   };
   const ready = () => {
     if (peer !== pc || peer.cancelFrameWait !== cancel || !session ||
-        session !== connectionSession || !isConnectionSessionActive) return;
+        session !== connectionSession || !isConnectionSessionActive ||
+        view !== peer.displayUpdates?.view || trackMap.get(index) !== track) return;
     cancel();
+    peer.displayUpdates.ready = true;
     peer.crossdeskQos.setAwaitingStream(null);
     window.CrossDeskSessionControls?.setVideoReady();
     if (session.firstFrame) return;
@@ -1797,6 +2021,7 @@ function waitForDisplayFrame(peer, track, index) {
 function teardownPeerConnection() {
   if (!pc) return;
 
+  control.stampDisplay = null;
   pc.cancelFrameWait?.();
   pc.crossdeskIceDiagnostics?.event("closed");
   setAudioToggleVisible(false);
@@ -1872,6 +2097,16 @@ function setDisplayId() {
     return;
   }
   
+  if (pc?.displayUpdates?.revision) {
+    const updates = pc.displayUpdates;
+    const previous = updates.request;
+    if (trackMap.has(parsed) && !control.sendDisplayId(parsed) && updates.request !== previous) {
+      updates.pending = 0;
+    }
+    control.displayId = updates.active;
+    elements.displaySelect.value = String(updates.active);
+    return;
+  }
   // Switch video track to the selected display_id
   const selectedTrack = trackMap.get(parsed);
   if (selectedTrack && elements.video) {
