@@ -49,6 +49,7 @@ Click the floating CrossDesk icon to open the menu; drag it to reposition it.
 | Control | Purpose |
 | --- | --- |
 | Keyboard / virtual mouse | Physical input on desktop; virtual keys, clicks, scrolling, and dragging on touch devices |
+| Key mapping (按键映射) | Add a rule, choose a physical key and a remote key, then save. Map Right Alt to Win to open Run on Windows with Right Alt+R. The browser remembers rules per remote device. System and browser shortcuts may intercept some keys. |
 | View only | Pause remote input, new file transfers and clipboard sync for this connection. Audio continues. On touchscreens, pinch to zoom the local view and drag with two fingers to pan while zoomed in. Click again to resume control. |
 | Mouse mode | Relative movement by default; switch to absolute positioning when needed |
 | Video settings | Current screen resolution, quality level, and frame rate limit, subject to host support |

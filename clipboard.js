@@ -286,12 +286,12 @@
 
     cancelPaste() { this.pasteToken++; this.pasteKeys = null; }
 
-    handleKeyDown(event) {
+    handleKeyDown(event, remapped = false) {
       if (!this.ready) return false;
       const key = event.keyCode || event.which;
       const paste = (key === 86 && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) ||
         (key === 45 && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey);
-      if (!paste) {
+      if (!paste || remapped) {
         this.cancelPaste();
         if (this.releasedForPaste) {
           const control = window.CrossDeskControl;

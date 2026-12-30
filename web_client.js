@@ -1772,6 +1772,7 @@ function bindDataChannel(channel, peer) {
       if (message?.type === 3) {
         peer.displayUpdates.publish(message.host_info);
         control.supportsTextFocus = message.host_info?.supports_text_focus === true;
+        control.remoteMac = message.host_info?.platform === "macos";
         window.CrossDeskSessionControls?.updateMouse?.();
       }
       if (message?.type === 8) control.receiveCursorState(message.cursor_state);

@@ -194,6 +194,7 @@
         <div id="video-container" class="video-container">
           <video
             id="video"
+            tabindex="-1"
             playsinline
             webkit-playsinline
             x5-video-player-type="h5"
@@ -247,6 +248,10 @@
                     <span>仅观看</span>
                   </button>
                   <button type="button" id="session-keyboard" class="session-tile" data-needs-connection><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h1m3 0h1m3 0h1m3 0h1M6 12h1m3 0h1m3 0h1m3 0h1M7 16h10"/></svg><span id="session-keyboard-label">键盘</span></button>
+                  <button type="button" id="session-mapping" class="session-tile" data-page="mapping" data-needs-connection>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="8" height="8" rx="2"/><rect x="14" y="13" width="8" height="8" rx="2"/><path d="M6 14v4h5m-3-3 3 3-3 3M18 10V6h-5m3 3-3-3 3-3"/></svg>
+                    <span>按键映射</span>
+                  </button>
                   <button type="button" id="session-auto-keyboard" class="session-tile" data-needs-connection hidden aria-pressed="false" title="点击输入框自动弹出键盘">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="10" width="20" height="12" rx="2"/><path d="M6 14h1m3 0h1m3 0h1m3 0h1M7 18h10M8 6l4-4 4 4"/></svg>
                     <span>自动弹出键盘</span>
@@ -272,6 +277,17 @@
                   <button type="button" id="session-network" class="session-tile" data-page="network"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v18h17M8 16v-4m5 4V8m5 8V5"/></svg><span id="session-network-label">网络状态</span></button>
                   <button type="button" id="session-files" class="session-tile" data-page="files"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H5v20h14V7Z M14 2v5h5 M8 12h8m-3-3 3 3-3 3 M16 18H8m3-3-3 3 3 3"/></svg><span id="session-files-label">文件传输</span></button>
                   <button type="button" id="session-clipboard" class="session-tile" data-page="clipboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 11h6m-6 4h6"/></svg><span>剪贴板</span></button>
+                </div>
+                <div data-session-page="mapping" hidden>
+                  <p class="session-detail">为这台设备设置实体键盘映射。系统或浏览器保留的按键可能无法转发。</p>
+                  <button id="mapping-add" type="button">＋ 添加替代规则</button>
+                  <div id="mapping-rules"></div>
+                  <p id="mapping-error" class="session-feedback" role="status"></p>
+                  <div class="session-segments">
+                    <button id="mapping-reset" type="button">恢复默认</button>
+                    <button type="button" data-page="main">取消</button>
+                    <button id="mapping-save" type="button" data-needs-connection>保存</button>
+                  </div>
                 </div>
                 <div data-session-page="clipboard" hidden>
                   <p id="clipboard-state" class="session-detail" role="status" aria-live="polite">正在连接…</p>

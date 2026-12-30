@@ -694,6 +694,12 @@ video {
 .session-detail { color: #737780; font-size: 11px; margin: 8px 0; }
 .session-feedback { margin: 8px 0 0; color: #8b5959; font-size: 12px; }
 .session-feedback:empty { display: none; }
+#mapping-add { width: 100%; }
+#mapping-rules { margin: 10px 0; }
+.mapping-rule { display: grid; align-items: center; gap: 5px; grid-template-columns: 18px 1fr auto 1fr 28px; padding: 5px 0; }
+.mapping-rule select { min-width: 0; width: 100%; padding: 8px 2px; background: #eeeef2; color: #24262b; border: 0; border-radius: 8px; font-size: 12px; }
+.mapping-rule input { width: 16px; height: 16px; margin: 0; accent-color: #1262b3; }
+.connected-panel #mapping-save { color: white; background: #1262b3; }
 #video-settings-retry { margin-top: 8px; }
 #display-id, #display-resolution { width: 100%; box-sizing: border-box; background: #eeeef2; color: #24262b; border: 0; padding: 10px; border-radius: 8px; }
 #display-resolution:disabled { opacity: .55; cursor: not-allowed; }

@@ -29,6 +29,33 @@
   const PINCH_SPAN_TOLERANCE = 6;
   const MOUSE_MODE_STORAGE_KEY = "crossdesk.mouseMode";
 
+  // Use physical positions for rules. Unmapped keys keep the browser's layout.
+  const keyboardCodes = new Map([
+    ["CapsLock", 20], ["ControlLeft", 162], ["ControlRight", 163], ["AltLeft", 164],
+    ["AltRight", 165], ["ShiftLeft", 160], ["ShiftRight", 161], ["MetaLeft", 91], ["MetaRight", 92],
+    ["Escape", 27], ["Tab", 9], ["Enter", 13], ["Space", 32], ["Backspace", 8], ["Delete", 46],
+    ["Insert", 45], ["Home", 36], ["End", 35], ["PageUp", 33], ["PageDown", 34],
+    ["ArrowLeft", 37], ["ArrowUp", 38], ["ArrowRight", 39], ["ArrowDown", 40],
+    ["PrintScreen", 44], ["Pause", 19], ["ScrollLock", 145], ["NumLock", 144],
+  ]);
+  for (let i = 1; i <= 12; ++i) keyboardCodes.set("F" + i, 111 + i);
+  for (let i = 65; i <= 90; ++i) keyboardCodes.set("Key" + String.fromCharCode(i), i);
+  for (let i = 0; i < 10; ++i) keyboardCodes.set("Digit" + i, 48 + i);
+  for (let i = 0; i < 10; ++i) keyboardCodes.set("Numpad" + i, 96 + i);
+  for (const [code, vk] of Object.entries({
+    Semicolon: 186, Equal: 187, Comma: 188, Minus: 189, Period: 190, Slash: 191, Backquote: 192,
+    BracketLeft: 219, Backslash: 220, BracketRight: 221, Quote: 222, NumpadMultiply: 106,
+    NumpadAdd: 107, NumpadSubtract: 109, NumpadDecimal: 110, NumpadDivide: 111,
+  })) keyboardCodes.set(code, vk);
+
+  function physicalKey(event) {
+    const vk = event.keyCode || event.which;
+    if (keyboardCodes.has(event.code)) return keyboardCodes.get(event.code);
+    if (vk >= 16 && vk <= 18) return 160 + (vk - 16) * 2 + (event.location === 2 ? 1 : 0);
+    if (vk === 91 || vk === 224) return event.location === 2 ? 92 : 91;
+    return vk;
+  }
+
   function loadMouseMode() {
     try {
       if (window.localStorage.getItem(MOUSE_MODE_STORAGE_KEY) === "absolute") return "absolute";
@@ -383,6 +410,9 @@
 
       this.pressedMouseButtons = new Set();
       this.pressedKeyboardKeys = new Set();
+      this.keyboardCodes = keyboardCodes;
+      this.keyReplacements = new Map();
+      this.physicalPresses = new Map();
       this.lockedCursor = null;
 
       this.virtualKeyTimers = new Map(); // Store timers for each key element
@@ -828,7 +858,8 @@
     }
 
     releaseKeyboardKeys() {
-      for (const key of this.pressedKeyboardKeys) this.sendKeyboardAction(key, false);
+      this.physicalPresses.clear();
+      for (const key of [...this.pressedKeyboardKeys].reverse()) this.sendKeyboardAction(key, false);
       this.pressedKeyboardKeys.clear();
     }
 
@@ -1369,14 +1400,21 @@
         (event) => {
           if (this.viewOnly || !this.isChannelOpen()) return;
           if (this.isLocalKeyboardTarget(event.target)) return;
-          if (window.CrossDeskClipboard?.handleKeyDown(event)) return;
+          const source = physicalKey(event);
+          const id = event.code || source;
+          const target = this.keyReplacements.get(source);
+          const remapped = target !== undefined || [...this.physicalPresses.values()].some(press => press.mapped);
+          if (window.CrossDeskClipboard?.handleKeyDown(event, remapped)) return;
 
           if (event.cancelable) {
             event.preventDefault();
           }
 
-          if (event.repeat) return;
-          const key = event.keyCode ?? 0;
+          if (event.repeat || this.physicalPresses.has(id)) return;
+          const key = target ?? (event.keyCode || event.which || source);
+          if (!key) return;
+          this.physicalPresses.set(id, { key, mapped: target !== undefined });
+          if (this.pressedKeyboardKeys.has(key)) return;
           this.pressedKeyboardKeys.add(key);
           this.sendKeyboardAction(key, true);
         },
@@ -1387,8 +1425,12 @@
         "keyup",
         (event) => {
           if (this.viewOnly || !this.isChannelOpen()) return;
-          const key = event.keyCode ?? 0;
-          if (!this.pressedKeyboardKeys.delete(key)) return;
+          const id = event.code || physicalKey(event);
+          // A clipboard paste may have restored a modifier without a new keydown.
+          const key = this.physicalPresses.get(id)?.key ?? (event.keyCode || event.which);
+          this.physicalPresses.delete(id);
+          if ([...this.physicalPresses.values()].some(press => press.key === key) ||
+              !this.pressedKeyboardKeys.delete(key)) return;
 
           if (event.cancelable) {
             event.preventDefault();

@@ -11,7 +11,7 @@
   const shield = byId("session-menu-shield");
   if (!orb || !panel || !shield || !control || !session) return;
   const clamp = (n, min, max) => Math.max(min, Math.min(n, Math.max(min, max)));
-  const pageTitles = { main: "远程控制", video: "画面设置", network: "网络状态",
+  const pageTitles = { main: "远程控制", video: "画面设置", network: "网络状态", mapping: "按键映射",
     display: "显示器", files: "文件传输", clipboard: "剪贴板", disconnect: "断开连接" };
 
   function readMousePreference(name, fallback) {
@@ -26,6 +26,36 @@
     try {
       window.localStorage.setItem("crossdesk." + name, String(value));
     } catch (_) { /* Keep the preference in memory for this page. */ }
+  }
+
+  const localMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const sources = new Map(), targets = new Map([[91, "Win"], [17, "Ctrl"], [18, "Alt"], [16, "Shift"]]);
+  for (const [code, key] of control.keyboardCodes) {
+    const side = /^(Control|Alt|Shift|Meta)(Left|Right)$/.exec(code);
+    if (side) {
+      const name = { Control: localMac ? "Control" : "Ctrl", Alt: localMac ? "Option" : "Alt",
+        Meta: localMac ? "Command" : "Win", Shift: "Shift" }[side[1]];
+      sources.set(key, (side[2] === "Left" ? "左 " : "右 ") + name);
+    } else {
+      const label = code.replace(/^(Key|Digit|Arrow)/, "").replace("Numpad", "Num")
+        .replace(/^(Caps|Num|Scroll|Page|Print)([A-Z])/, "$1 $2").replace("Escape", "Esc");
+      sources.set(key, label);
+      targets.set(key, label);
+    }
+  }
+
+  function readMapping(name) {
+    try {
+      const values = JSON.parse(window.localStorage.getItem(name));
+      if (!Array.isArray(values)) return [];
+      const used = new Set();
+      return values.slice(0, 64).filter(rule => {
+        if (!sources.has(rule?.source) || !targets.has(rule.target) ||
+            typeof rule.enabled !== "boolean" || used.has(rule.source)) return false;
+        used.add(rule.source);
+        return true;
+      });
+    } catch (_) { return []; }
   }
 
   class SessionControls {
@@ -106,6 +136,9 @@
     start(server, remoteId) {
       const url = new URL(server);
       this.devicePreference = JSON.stringify([url.origin, url.pathname, remoteId]);
+      this.mappingKey = "crossdesk.keyboardMapping:" + this.devicePreference;
+      control.remoteMac = false;
+      this.applyMapping(readMapping(this.mappingKey));
       control.invertWheel = readMousePreference("invertWheel:" + this.devicePreference, false);
       control.autoKeyboard = readMousePreference("autoKeyboard:" + this.devicePreference, false);
       control.setViewOnly(false);
@@ -150,7 +183,7 @@
     }
 
     showPage(page) {
-      if (!pageTitles[page] || (control.viewOnly && ["files", "clipboard"].includes(page))) return;
+      if (!pageTitles[page] || (control.viewOnly && ["files", "clipboard", "mapping"].includes(page))) return;
       // Match the desktop capability fallback: absent/false means the original
       // file picker and file channels, without opening directory RPC access.
       if (page === "files" && window.CrossDeskFiles?.browser?.supported === true) {
@@ -167,10 +200,14 @@
       orb.setAttribute("aria-expanded", "true");
       byId("session-menu-title").textContent = pageTitles[page];
       byId("session-menu-back").hidden = page === "main" || page === "disconnect";
-      byId("disconnect-connected").hidden = page === "disconnect" || page === "clipboard";
+      byId("disconnect-connected").hidden = ["disconnect", "clipboard", "mapping"].includes(page);
       panel.querySelectorAll("[data-session-page]").forEach(el => el.hidden = el.dataset.sessionPage !== page);
       if (page === "disconnect") control.hideVirtualKeyboard();
-      if (page === "files" || page === "clipboard") {
+      if (page === "mapping") {
+        this.mappingDraft = this.mapping.map(rule => ({ ...rule }));
+        this.renderMapping();
+      }
+      if (page === "files" || page === "clipboard" || page === "mapping") {
         // Native pickers and editable text need the browser's regular pointer.
         if (document.pointerLockElement) document.exitPointerLock?.();
       }
@@ -199,7 +236,7 @@
     updateMouse() {
       const visible = !control.viewOnly && this.active && this.connected && this.videoReady && this.mouseVisible;
       byId("session-view-only").setAttribute("aria-pressed", String(control.viewOnly));
-      for (const id of ["session-keyboard", "session-mouse", "session-fixed-pointer", "session-invert-wheel", "session-files", "session-clipboard"])
+      for (const id of ["session-keyboard", "session-mapping", "session-mouse", "session-fixed-pointer", "session-invert-wheel", "session-files", "session-clipboard"])
         byId(id).hidden = control.viewOnly;
       if (!visible && this.drag?.target === mouse) this.endDrag(null, true);
       grip.hidden = control.virtualMouse.fixedPointer;
@@ -269,6 +306,54 @@
         ? "连接建立后可调整，需被控端支持。"
         : failed ? "调整失败，请重试。" : state.status === "pending" ? "正在应用…" : "";
       byId("video-settings-retry").hidden = !failed || !state?.supported;
+      this.layout();
+    }
+
+    applyMapping(rules) {
+      this.mapping = rules;
+      control.keyReplacements = new Map(rules.filter(rule => rule.enabled).map(rule => [rule.source, rule.target]));
+    }
+
+    renderMapping() {
+      const list = byId("mapping-rules");
+      list.replaceChildren();
+      byId("mapping-error").textContent = "";
+      byId("mapping-add").disabled = this.mappingDraft.length >= 64;
+      const remote = new Map(targets);
+      if (control.remoteMac) remote.set(91, "Command").set(17, "Control").set(18, "Option");
+      for (const rule of this.mappingDraft) {
+        const row = document.createElement("div");
+        row.className = "mapping-rule";
+        const enabled = document.createElement("input");
+        enabled.type = "checkbox";
+        enabled.checked = rule.enabled;
+        enabled.setAttribute("aria-label", "启用 " + sources.get(rule.source) + " → " + remote.get(rule.target));
+        enabled.onchange = () => { rule.enabled = enabled.checked; };
+        const choice = (label, keys, field) => {
+          const select = document.createElement("select");
+          select.setAttribute("aria-label", label);
+          for (const [key, name] of keys) {
+            if (field === "source" && this.mappingDraft.some(other => rule !== other && other.source === key)) continue;
+            select.add(new Option(name, key, false, rule[field] === key));
+          }
+          select.onchange = () => {
+            rule[field] = Number(select.value);
+            this.renderMapping();
+          };
+          return select;
+        };
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "session-icon-button";
+        remove.setAttribute("aria-label", "删除");
+        remove.textContent = "×";
+        remove.onclick = () => {
+          this.mappingDraft = this.mappingDraft.filter(item => item !== rule);
+          this.renderMapping();
+        };
+        row.append(enabled, choice("本地按键", sources, "source"), "→", choice("远端按键", remote, "target"), remove);
+        list.append(row);
+      }
       this.layout();
     }
 
@@ -497,6 +582,27 @@
       shield.addEventListener("click", () => this.close());
       byId("session-menu-close").addEventListener("click", () => this.close());
       byId("session-menu-back").addEventListener("click", () => this.showPage("main"));
+      byId("mapping-add").addEventListener("click", () => {
+        const source = [...sources.keys()].find(key => !this.mappingDraft.some(rule => rule.source === key));
+        if (!source || this.mappingDraft.length >= 64) return;
+        this.mappingDraft.unshift({ source, target: source === 91 || source === 92 ? 17 : 91, enabled: true });
+        this.renderMapping();
+      });
+      byId("mapping-reset").addEventListener("click", () => {
+        this.mappingDraft = [];
+        this.renderMapping();
+      });
+      byId("mapping-save").addEventListener("click", () => {
+        try {
+          window.localStorage.setItem(this.mappingKey, JSON.stringify(this.mappingDraft));
+        } catch (_) {
+          byId("mapping-error").textContent = "保存失败，请允许浏览器使用本地存储后重试。";
+          return;
+        }
+        this.applyMapping(this.mappingDraft);
+        this.close();
+        control.elements.video.focus({ preventScroll: true });
+      });
       byId("clipboard-manual").addEventListener("toggle", () => this.layout());
       byId("clipboard-automatic").addEventListener("click", () => void window.CrossDeskClipboard?.toggleAutomatic());
       byId("clipboard-send-local").addEventListener("click", () => void window.CrossDeskClipboard?.sendLocal());
@@ -588,7 +694,7 @@
           event.preventDefault();
           this.page === "main" ? this.close() : this.showPage("main");
         } else if (event.key === "Tab") {
-          const buttons = [...panel.querySelectorAll("button:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href]")]
+          const buttons = [...panel.querySelectorAll("button:not(:disabled), select:not(:disabled), input[type=checkbox], textarea:not(:disabled), summary, a[href]")]
             .filter(el => el.getClientRects().length && (el.tagName === "SUMMARY" || !el.closest("details:not([open])")));
           const i = buttons.indexOf(document.activeElement), next = (i + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
           event.preventDefault(); buttons[next]?.focus();
